@@ -236,12 +236,14 @@ test('init renders the current wind from GET /api/wind/current', async (t) => {
     assert.equal(text(env, 'windSpeed'), 12);
 });
 
-test('the live panel spells out the danger of extreme onshore wind', async (t) => {
+test('the live panel spells out extreme speed and offshore direction when each applies', async (t) => {
     const { app, env } = await startApp(t, { current: reading('09:59:50', { windSpeedKnots: 32, windDir: 90 }) });
     assert.equal(await env.ready, true);
     await app.updateWindData();
     assert.equal(env.document.getElementById('windWarning').hidden, false);
-    assert.equal(text(env, 'windWarningText'), 'wind.safety.dangerous');
+    assert.equal(text(env, 'windWarningText'), 'wind.categories.extreme.title');
+    app.applyWindData(reading('09:59:50', { windSpeedKnots: 32, windDir: 270 }));
+    assert.equal(text(env, 'windWarningText'), 'summary.offshore · wind.categories.extreme.title');
 });
 
 test('SSE and the first wind GET do not wait for history and forecast', async (t) => {

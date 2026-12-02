@@ -31,11 +31,7 @@ test('a shared reading keeps its original conditions after the summary cache is 
   router.router = express.Router();
   router.shareImages = new Map();
   router.dbManager = {
-    getLatestData: async () => ({ timestamp: new Date(timestamp + 500) }),
-    getDataInRange: async (station, from) => {
-      assert.equal(from, new Date(timestamp).toISOString());
-      return [{ timestamp: new Date(timestamp) }];
-    },
+    getLatestData: async () => ({ timestamp: new Date(timestamp) }),
     getShareSummary: async (date, direction) => stored.get(`${date.getTime()}-${direction}`),
     saveShareSummary: async (date, direction, data) => {
       stored.set(`${date.getTime()}-${direction}`, data);
@@ -51,6 +47,10 @@ test('a shared reading keeps its original conditions after the summary cache is 
   t.after(() => server.close());
   await new Promise(resolve => server.once('listening', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
+
+  const previous = await fetch(`${base}/api/wind/summary?at=${timestamp - 1}`);
+  assert.equal(previous.status, 409);
+  assert.equal(stored.size, 0);
 
   const prepare = direction => fetch(`${base}/api/share?lang=ru&at=${timestamp}&dir=${direction}`, { method: 'POST' });
   const response = await prepare(90);
@@ -123,7 +123,7 @@ test('concurrent visitors share the lookup and save for the same reading', { tim
   const router = Object.create(ApiRouter.prototype);
   router.router = express.Router();
   router.dbManager = {
-    getDataInRange: () => { lookups++; return reading.promise; },
+    getLatestData: () => { lookups++; return reading.promise; },
     getShareSummary: async () => null,
     saveShareSummary: async (date, direction, data) => { saves++; return data; }
   };
@@ -146,7 +146,7 @@ test('concurrent visitors share the lookup and save for the same reading', { tim
     fetch(`${base}/share?at=${timestamp}&dir=90`, { method: 'POST' })
   ]).flat();
   await arrived.promise;
-  reading.resolve([{ timestamp: new Date(timestamp) }]);
+  reading.resolve({ timestamp: new Date(timestamp) });
   const responses = await Promise.all(clients);
   assert.ok(responses.every(response => response.status === 200));
   assert.equal(lookups, 1);
@@ -170,10 +170,14 @@ test('card shows trend, steadiness, forecast values; offshore is spelled out', (
   clean(svg);
 });
 
-test('the share image spells out the danger of extreme onshore wind', () => {
-  const card = describe(summary({ speed: 32, windDir: 90 }), 'en');
-  assert.match(buildSvg(card), /Dangerously strong wind/);
-  assert.match(shareLine(card, '14:00'), /Dangerously strong wind/);
+test('the share image spells out extreme speed and offshore direction when each applies', () => {
+  for (const windDir of [90, 270]) {
+    const card = describe(summary({ speed: 32, windDir }), 'en');
+    const svg = buildSvg(card);
+    assert.match(svg, /Dangerously strong wind/);
+    assert.match(shareLine(card, '14:00'), /Dangerously strong wind/);
+    if (windDir === 270) assert.match(svg, /Offshore wind/);
+  }
 });
 
 test('Thai card avoids sara am: the server renderer misplaces it', () => {

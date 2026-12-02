@@ -107,13 +107,6 @@ export class ApiRouter {
       ?? collectSummary(this, row, wind);
   }
 
-  async getSummaryReading(at) {
-    const [row] = await this.dbManager.getDataInRange(
-      'pak_nam_pran', new Date(at).toISOString(), new Date(at + 1).toISOString()
-    );
-    return row;
-  }
-
   async findShareCard({ timestamp, lang, direction }) {
     const summary = await this.dbManager.getShareSummary(new Date(timestamp), direction);
     return summary ? share.describe(summary, lang) : null;
@@ -121,8 +114,9 @@ export class ApiRouter {
 
   setupShareRoutes() {
     const readings = new Map();
+    let lookup = null;
     const busy = res => res.setHeader('Retry-After', '2').status(503).end();
-    // A new reading costs one slot even if every browser requests it at once.
+    // Only the current reading can start work; historical links read their saved summary.
     const withReading = (handler, message) => async (req, res) => {
       res.setHeader('Cache-Control', 'no-store');
       const at = req.query.at;
@@ -130,27 +124,27 @@ export class ApiRouter {
       if (!latest && (typeof at !== 'string' || !/^\d{13}$/.test(at) || !isShareTime(Number(at)))) {
         return res.status(404).json({ error: 'No wind data available' });
       }
-      let work = readings.get(at);
-      if (!work) {
-        if (readings.size >= 8) return busy(res);
-        work = {
-          row: latest ? this.dbManager.getLatestData() : this.getSummaryReading(Number(at)),
-          requests: 0,
-          saved: new Map()
-        };
-        readings.set(at, work);
-      }
-      if (work.requests >= 128) return busy(res);
-      work.requests++;
+      let key;
+      let work;
       try {
-        const row = await work.row;
+        lookup ??= this.dbManager.getLatestData().finally(() => { lookup = null; });
+        const row = await lookup;
         if (!row) return res.status(404).json({ error: 'No wind data available' });
+        key = String(new Date(row.timestamp).getTime());
+        if (!latest && at !== key) {
+          return res.status(409).json({ error: 'Displayed wind measurement is no longer current' });
+        }
+        const existing = readings.get(key);
+        if (existing?.requests >= 128 || (!existing && readings.size >= 8)) return busy(res);
+        work = existing ?? { requests: 0, saved: new Map() };
+        readings.set(key, work);
+        work.requests++;
         await handler(req, res, row, work);
       } catch (error) {
         console.error(message, error.message);
         res.status(500).json({ error: message });
       } finally {
-        if (--work.requests === 0) readings.delete(at);
+        if (work && --work.requests === 0) readings.delete(key);
       }
     };
     // A preview burst must leave room for people viewing or sharing the live wind.

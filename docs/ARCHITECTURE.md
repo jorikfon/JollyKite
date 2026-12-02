@@ -146,7 +146,7 @@ forecast_backtest
 | POST | `/wind/forecast/backtest` | Бэктест моделей через historical-forecast-api. Body: `{from, to, days?, modelIds?}`. Идемпотентно. |
 | GET | `/wind/forecast/backtest/summary` | RMSE/MAE/Bias по моделям + период наблюдений |
 | GET | `/wind/forecast/backtest/by-month` | MAE/Bias моделей по календарным месяцам (сезонный дрейф) |
-| GET | `/wind/summary?unit=&at=` | Изменение за 30 мин, устойчивость направления, волна и график. `at` задаёт время замера в миллисекундах Unix. Без него API возвращает сводку последнего замера |
+| GET | `/wind/summary?unit=&at=` | Изменение за 30 мин, устойчивость направления, волна и график. `at` сверяет время показанного замера с последним в миллисекундах Unix |
 | POST | `/share?lang=&at=&dir=` | Сохраняет сводку для замера и показанного откалиброванного направления в `wind_share_summaries`. Для другого публичного домена задайте `PUBLIC_URL` |
 | GET | `/s/:id` | Страница с OG-тегами из сохранённой сводки. Ссылка действует 7 дней. Идентификатор содержит язык, время замера и откалиброванное направление |
 | GET | `/s/:id/image` | PNG 1200×630 (`@resvg/resvg-js`, шрифты `font-noto`/`font-noto-thai` из `Dockerfile`). Без расширения: `*.png` nginx отдаёт как статику |

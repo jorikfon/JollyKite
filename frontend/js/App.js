@@ -483,10 +483,11 @@ class App {
         const warning = document.getElementById('windWarning');
         const warningText = document.getElementById('windWarningText');
         if (warning && warningText) {
-            const reason = windData.safety?.isOffshore ? 'summary.offshore'
-                : windData.safety?.level === 'danger' ? windData.safety.i18nKey : null;
-            warning.hidden = !reason;
-            warningText.textContent = reason ? this.i18nManager.t(reason) : '';
+            const offshore = windData.safety?.isOffshore && this.i18nManager.t('summary.offshore');
+            const extreme = windData.windSpeedKnots > config.windSafety.speeds.extreme
+                && this.i18nManager.t('wind.categories.extreme.title');
+            warningText.textContent = [offshore, extreme].filter(Boolean).join(' · ');
+            warning.hidden = !warningText.textContent;
         }
 
         for (const id of ['windTitle', 'windSubtitle']) {

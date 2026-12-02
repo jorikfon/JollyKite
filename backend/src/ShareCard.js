@@ -56,9 +56,11 @@ export function bangkokDateHour(timestamp) {
 function shore(direction, speed) {
   const offshore = direction >= 225 && direction <= 315;
   const onshore = direction >= 45 && direction <= 135;
+  const extreme = speed > 30;
   return {
     type: offshore ? 'offshore' : onshore ? 'onshore' : 'sideshore',
-    mark: offshore || speed > 30 ? 'danger' : onshore && speed >= 5 ? 'ok' : null
+    extreme,
+    mark: offshore || extreme ? 'danger' : onshore && speed >= 5 ? 'ok' : null
   };
 }
 
@@ -91,7 +93,7 @@ export function shareLine(card, when) {
     `${card.speed} ${card.t.kn}`,
     card.gust != null && `${card.t.gust} ${card.gust}`,
     `${card.type}${mark}`,
-    card.mark === 'danger' && card.type !== 'offshore' && card.t.dangerous,
+    card.extreme && card.t.dangerous,
     card.wave
   ].filter(Boolean);
   return `Pak Nam Pran ${when}: ${parts.join(', ')}`;
@@ -129,13 +131,14 @@ export function buildSvg(card) {
     card.trend && [card.trend, 28, '', card.rise ? 30 : 0],
     details && [details.charAt(0).toUpperCase() + details.slice(1), 28, '']
   ].filter(Boolean).map(([content, size, extra, indent = 0], i) => text(600 + indent, 138 + i * 46, size, content, extra)).join('');
-  const warningText = card.type === 'offshore' ? card.t.offshore
-    : card.mark === 'danger' ? card.t.dangerous : null;
-  const warning = warningText
-    ? '<rect x="600" y="256" width="400" height="54" rx="14" fill="#fff"/>'
+  const warningLines = [card.type === 'offshore' && card.t.offshore, card.extreme && card.t.dangerous].filter(Boolean);
+  const warningHeight = warningLines.length === 2 ? 68 : 54;
+  const warning = warningLines.length
+    ? `<rect x="600" y="256" width="440" height="${warningHeight}" rx="14" fill="#fff"/>`
       + '<path d="M632 270 L645 294 L619 294 Z" fill="none" stroke="#8B0000" stroke-width="4" stroke-linejoin="round"/>'
       + '<path d="M632 279v6M632 289v1" stroke="#8B0000" stroke-width="3" stroke-linecap="round"/>'
-      + text(660, 293, 28, warningText, 'font-weight="bold" fill="#8B0000"')
+      + warningLines.map((label, i) =>
+        text(660, (warningLines.length === 2 ? 283 : 293) + i * 29, 27, label, 'font-weight="bold" fill="#8B0000"')).join('')
     : '';
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" font-family="Noto Sans, Noto Sans Thai" fill="#fff">
 <defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2C5F7E"/><stop offset="0.5" stop-color="#1E4A66"/><stop offset="1" stop-color="#1A3A52"/></linearGradient></defs>
