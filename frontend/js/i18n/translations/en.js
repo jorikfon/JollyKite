@@ -2,6 +2,18 @@
  * English translations for JollyKite
  */
 export default {
+  share: {
+    button: 'Share the wind',
+    copied: 'Link copied',
+  },
+  install: {
+    installText: 'Add the wind app to your home screen',
+    installButton: 'Install',
+    iosText: 'Install: tap Share, then “Add to Home Screen”',
+    pushText: 'Get an alert when the wind is rideable',
+    pushButton: 'Enable',
+  },
+
   // General
   app: {
     title: 'Pak Nam Pran Kitesurfing - Wind Forecast 🏄‍♂️',

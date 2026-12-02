@@ -146,6 +146,9 @@ forecast_backtest
 | POST | `/wind/forecast/backtest` | Бэктест моделей через historical-forecast-api. Body: `{from, to, days?, modelIds?}`. Идемпотентно. |
 | GET | `/wind/forecast/backtest/summary` | RMSE/MAE/Bias по моделям + период наблюдений |
 | GET | `/wind/forecast/backtest/by-month` | MAE/Bias моделей по календарным месяцам (сезонный дрейф) |
+| GET | `/share?lang=` | Текст и ссылка для кнопки «Поделиться» (последний замер) |
+| GET | `/s/:id` | Страница шеринга с OG-тегами (`id` = `<lang>-<unix-время замера base36>`, живёт 7 дней, без записи в БД); путь под `/api`, чтобы не менять nginx |
+| GET | `/s/:id/image` | PNG 1200×630 (`@resvg/resvg-js`, шрифты `font-noto`/`font-noto-thai` из `Dockerfile`). Без расширения: `*.png` nginx отдаёт как статику |
 | GET | `/wind/today/full` | История за сегодня + прогноз |
 | POST | `/wind/collect` | Принудительный сбор сейчас |
 | POST | `/wind/import` | Импорт исторических данных. Body/query: `from`, `to` (ISO), либо `days` (по умолчанию 365); опционально `stationIds`. |

@@ -171,6 +171,8 @@ function createBrowser() {
         'MonthlyRideableStats.js': { default: stub(() => ({ init: () => true, display: loads('/api/archive/monthly-rideable') })) },
         'ForecastLongPage.js': { default: stub(() => ({ init: () => true, display: async () => {} })) },
         'ForecastAccuracy.js': { default: stub(() => ({ init: () => true, display: async () => {} })) },
+        'ShareButton.js': { default: stub(() => ({ init: noop, refresh: noop })) },
+        'InstallBanner.js': { default: stub(() => ({ init: noop })) },
         'MaterialRipple.js': { rippleManager: { init: noop } },
     };
 

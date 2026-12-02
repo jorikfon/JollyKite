@@ -320,6 +320,10 @@
                         </div>
                     </div>
                 </div>
+
+                <!-- Поделиться текущим ветром (показывается, когда готов текст и ссылка) -->
+                <button type="button" id="shareButton" data-i18n="share.button" hidden
+                        class="w-full mt-4 py-3 rounded-xl bg-white/20 border border-white/20 text-white font-semibold">Share the wind</button>
             </div>
 
             <!-- Карта -->
@@ -533,5 +537,13 @@
 
     <!-- ES6 Module Import for App -->
     <script type="module" src="./js/main.js"></script>
+    <!-- Установка PWA / включение push (InstallBanner.js) -->
+    <div id="installBanner" hidden style="position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 2000;">
+        <div class="max-w-xl mx-auto flex items-center gap-3 rounded-2xl p-3 text-white text-sm" style="background: #1A3A52; border: 1px solid rgba(255,255,255,0.25); box-shadow: 0 6px 24px rgba(0,0,0,0.4);">
+            <span id="installBannerText" class="flex-1" role="status"></span>
+            <button type="button" id="installBannerAction" class="rounded-xl px-3 py-2 bg-sky-500 font-semibold"></button>
+            <button type="button" id="installBannerClose" class="px-2 text-xl" aria-label="Close">×</button>
+        </div>
+    </div>
 </body>
 </html>

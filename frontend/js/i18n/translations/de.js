@@ -2,6 +2,18 @@
  * Deutsche Übersetzungen für JollyKite
  */
 export default {
+  share: {
+    button: 'Wind teilen',
+    copied: 'Link kopiert',
+  },
+  install: {
+    installText: 'Wind-App zum Startbildschirm hinzufügen',
+    installButton: 'Installieren',
+    iosText: 'Installieren: „Teilen“ → „Zum Home-Bildschirm“',
+    pushText: 'Benachrichtigung bei fahrbarem Wind',
+    pushButton: 'Aktivieren',
+  },
+
   // Allgemein
   app: {
     title: 'Pak Nam Pran Kitesurfen - Windvorhersage 🏄‍♂️',

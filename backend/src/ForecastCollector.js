@@ -112,6 +112,37 @@ export class ForecastCollector {
   }
 
   /**
+   * Modelled wave height (m) for one Bangkok date and hour, null when unavailable.
+   * Cached per date for an hour: share links are opened by many clients and crawlers.
+   */
+  async getWaveHeight(date, hour) {
+    this.waveCache ??= new Map();
+    let entry = this.waveCache.get(date);
+    if (!entry || Date.now() - entry.at > 60 * 60 * 1000) {
+      const [lat, lon] = this.spotLocation;
+      const url = `${this.marineApiUrl}?latitude=${lat}&longitude=${lon}&hourly=wave_height&timezone=Asia/Bangkok&start_date=${date}&end_date=${date}`;
+      entry = {
+        at: Date.now(),
+        heights: fetch(url, { signal: AbortSignal.timeout(4000), dispatcher: this.dispatcher })
+          .then(response => {
+            if (!response.ok) throw new Error(`Marine API returned ${response.status}`);
+            return response.json();
+          })
+          .then(data => data.hourly.wave_height)
+          .catch(error => {
+            console.warn('⚠ Wave height unavailable:', error.message);
+            // Retry in 5 minutes instead of on every request
+            entry.at = Date.now() - 55 * 60 * 1000;
+            return [];
+          })
+      };
+      this.waveCache.set(date, entry);
+      if (this.waveCache.size > 10) this.waveCache.delete(this.waveCache.keys().next().value);
+    }
+    return (await entry.heights)[hour] ?? null;
+  }
+
+  /**
    * Process forecast data into the format expected by frontend
    */
   processForecastData(windData, marineData = null) {

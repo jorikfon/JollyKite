@@ -2,6 +2,10 @@ import express from 'express';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import path from 'path';
+import * as share from './ShareCard.js';
+
+// Absolute origin for share links and og:image; nginx hides the real scheme behind Caddy
+const PUBLIC_URL = process.env.PUBLIC_URL || 'https://pnp.miko.ru';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -34,6 +38,7 @@ export class ApiRouter {
     this.backtestImporter = backtestImporter;
     this.router = express.Router();
     this.sseClients = []; // Connected SSE clients
+    this.shareImages = new Map(); // share id -> Promise<PNG>
     this.windCollector.on('primaryUpdate', () => {
       this.broadcastLatestWindData().catch(error => {
         console.error('✗ Ошибка рассылки обновления ветра:', error.message);
@@ -74,7 +79,90 @@ export class ApiRouter {
     this.broadcastWindUpdate(this.formatWindData(data), trend);
   }
 
+  async buildShareCard(row, lang) {
+    const wind = this.formatWindData(row);
+    const { date, hour } = share.bangkokDateHour(wind.timestamp);
+    // Outside the 6:00-19:00 working window no wave is shown
+    const wave = hour >= 6 && hour < 19 && this.forecastCollector
+      ? await this.forecastCollector.getWaveHeight(date, hour)
+      : null;
+    return share.describe(wind, wave, lang);
+  }
+
+  /** Card for a share id, null when the id is invalid, unknown or older than a week. */
+  async findShareCard(id) {
+    const parsed = share.parseId(id);
+    if (!parsed) return null;
+    const from = parsed.seconds * 1000;
+    if (Date.now() - from > share.MAX_AGE_MS) return null;
+    const [row] = await this.dbManager.getDataInRange(
+      'pak_nam_pran', new Date(from).toISOString(), new Date(from + 1000).toISOString()
+    );
+    return row ? this.buildShareCard(row, parsed.lang) : null;
+  }
+
+  setupShareRoutes() {
+    // Text and link for the share button
+    this.router.get('/share', async (req, res) => {
+      try {
+        const row = await this.dbManager.getLatestData();
+        const age = row ? Date.now() - new Date(row.timestamp).getTime() : Infinity;
+        res.setHeader('Cache-Control', 'no-store');
+        if (age > share.MAX_AGE_MS) {
+          return res.status(404).json({ error: 'No wind data available' });
+        }
+        const lang = share.pickLang(req.query.lang);
+        const card = await this.buildShareCard(row, lang);
+        res.json({
+          title: 'Pak Nam Pran',
+          text: share.shareLine(card, age < 30 * 60 * 1000 ? card.t.now : card.time),
+          url: `${PUBLIC_URL}/api/s/${share.makeId(lang, row.timestamp)}`
+        });
+      } catch (error) {
+        console.error('✗ Share error:', error.message);
+        res.status(500).json({ error: 'Share unavailable' });
+      }
+    });
+
+    // Landing page with OG tags (under /api so the production nginx needs no change)
+    this.router.get('/s/:id', async (req, res) => {
+      try {
+        const card = await this.findShareCard(req.params.id);
+        if (!card) return res.redirect('/');
+        const pageUrl = `${PUBLIC_URL}/api/s/${req.params.id}`;
+        // No ".png": nginx serves any *.png path as a static file
+        res.type('html').send(share.buildPage(card, { pageUrl, imageUrl: `${pageUrl}/image` }));
+      } catch (error) {
+        console.error('✗ Share page error:', error.message);
+        res.redirect('/');
+      }
+    });
+
+    this.router.get('/s/:id/image', async (req, res) => {
+      const { id } = req.params;
+      try {
+        let image = this.shareImages.get(id);
+        if (!image) {
+          const card = await this.findShareCard(id);
+          if (!card) return res.status(404).end();
+          image = share.renderPng(share.buildSvg(card));
+          this.shareImages.set(id, image);
+          if (this.shareImages.size > 40) this.shareImages.delete(this.shareImages.keys().next().value);
+        }
+        const png = await image;
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+        res.type('png').send(png);
+      } catch (error) {
+        this.shareImages.delete(id);
+        console.error('✗ Share image error:', error.message);
+        res.status(500).end();
+      }
+    });
+  }
+
   setupRoutes() {
+    this.setupShareRoutes();
+
     // Version endpoint for cache invalidation (reads from frontend/version.json)
     this.router.get('/version', (req, res) => {
       res.json({

@@ -3,6 +3,9 @@ FROM node:24-alpine AS backend
 
 WORKDIR /app
 
+# Fonts for the share card PNG (Latin, Cyrillic, Thai): the base image has none
+RUN apk add --no-cache font-noto font-noto-thai
+
 # Install dependencies
 COPY backend/package.json ./
 RUN npm install --omit=dev && npm cache clean --force

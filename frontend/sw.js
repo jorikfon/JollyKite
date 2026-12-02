@@ -1,6 +1,6 @@
 // JollyKite Service Worker
 // Version must match frontend/version.json
-const APP_VERSION = '2.14.2';
+const APP_VERSION = '2.15.0';
 const CACHE_NAME = `jollykite-v${APP_VERSION}`;
 const API_CACHE_NAME = `jollykite-api-v${APP_VERSION}`;
 const CACHE_DURATION = 24 * 60 * 60 * 1000; // 24 часа в миллисекундах
@@ -70,6 +70,9 @@ self.addEventListener('activate', event => {
 // Обработка fetch запросов
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
+
+  // Share pages and images go straight to the browser: no offline JSON stub instead of a page
+  if (url.pathname.startsWith('/api/s/')) return;
 
   // НЕ кэшировать плитки карт - всегда загружать из сети
   if (isMapTile(url)) {

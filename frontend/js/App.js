@@ -23,6 +23,8 @@ import MonthlyRideableStats from './MonthlyRideableStats.js';
 import NavController from './NavController.js';
 import ForecastLongPage from './ForecastLongPage.js';
 import ForecastAccuracy from './ForecastAccuracy.js';
+import ShareButton from './ShareButton.js';
+import InstallBanner from './InstallBanner.js';
 import { rippleManager } from './MaterialRipple.js';
 
 class App {
@@ -47,6 +49,8 @@ class App {
         this.navController = null;
         this.forecastLongPage = new ForecastLongPage(this.i18nManager);
         this.forecastAccuracy = new ForecastAccuracy(this.i18nManager);
+        this.shareButton = new ShareButton(this.i18nManager);
+        this.installBanner = new InstallBanner(this.i18nManager, this.notificationManager);
 
         this.windArrowController = null; // Будет инициализирован после карты
         this.updateInterval = null; // опрос /wind/current; не null = живые обновления включены
@@ -226,6 +230,9 @@ class App {
                 console.log('✓ Менеджер истории готов');
             }
 
+            this.shareButton.init();
+            this.installBanner.init();
+
             // Текущий ветер — сразу, не дожидаясь истории и прогноза
             this.updateWindData().catch(error => {
                 console.error('⚠ Ошибка загрузки данных о ветре:', error);
@@ -396,6 +403,7 @@ class App {
         }
 
         if (isNew) {
+            this.shareButton.refresh();
             this.windStatistics.addMeasurement(windData);
             if (this.historyManager.isStorageAvailable()) {
                 this.historyManager.saveWindData(windData);
