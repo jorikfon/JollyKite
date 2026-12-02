@@ -1,3 +1,5 @@
+import { SUMMARY_DB_TIMEOUT } from './WindSummary.js';
+
 /**
  * ForecastModelManager - orchestrates multi-model forecast,
  * stores snapshots, evaluates accuracy, selects best model
@@ -92,14 +94,15 @@ export class ForecastModelManager {
    * One model's forecast for a date as it was known at `asOf`: [{ hour, speed }] (raw, knots).
    */
   async getSnapshotForecast(modelId, date, asOf) {
-    const { rows } = await this.pool.query(
-      `SELECT target_hour, speed FROM forecast_snapshots
+    const { rows } = await this.pool.query({
+      text: `SELECT target_hour, speed FROM forecast_snapshots
        WHERE model_id = $1 AND target_date = $2 AND snapshot_time = (
          SELECT MAX(snapshot_time) FROM forecast_snapshots
          WHERE model_id = $1 AND target_date = $2 AND snapshot_time <= $3)
        ORDER BY target_hour`,
-      [modelId, date, asOf]
-    );
+      values: [modelId, date, asOf],
+      query_timeout: SUMMARY_DB_TIMEOUT
+    });
     return rows.map(r => ({ hour: r.target_hour, speed: Number(r.speed) }));
   }
 
@@ -328,12 +331,13 @@ export class ForecastModelManager {
   /**
    * Get the best performing model ID
    */
-  async getBestModel() {
-    const { rows } = await this.pool.query(
-      `SELECT model_id FROM model_scores
+  async getBestModel(queryTimeout) {
+    const { rows } = await this.pool.query({
+      text: `SELECT model_id FROM model_scores
        WHERE eval_count >= 10
-       ORDER BY score ASC LIMIT 1`
-    );
+       ORDER BY score ASC LIMIT 1`,
+      query_timeout: queryTimeout
+    });
 
     if (rows.length > 0) {
       return rows[0].model_id;

@@ -250,36 +250,38 @@ test('a failed server push registration leaves the browser free to retry', async
     const { context } = createBrowser();
     let activeSubscription = null;
     let accepted = false;
-    let rollbackFails = false;
+    let registered = false;
+    let browserSubscriptions = 0;
     const pushManager = {
         getSubscription: async () => activeSubscription,
-        subscribe: async () => activeSubscription = {
-            unsubscribe: async () => {
-                if (rollbackFails) throw new Error('Browser rollback failed');
-                activeSubscription = null;
-            }
+        subscribe: async () => {
+            browserSubscriptions++;
+            activeSubscription = { endpoint: 'https://example.test/test-subscription' };
+            return activeSubscription;
         }
     };
     context.window.PushManager = true;
     context.navigator = { serviceWorker: { ready: Promise.resolve({ pushManager }) } };
     context.Notification = { requestPermission: async () => 'granted' };
-    context.fetch = async () => ({ ok: accepted });
+    context.fetch = async url => {
+        if (url.endsWith('/status')) return { ok: true, json: async () => ({ subscribed: registered }) };
+        registered = accepted;
+        return { ok: accepted };
+    };
     context.window.atob = globalThis.atob;
     context.AbortSignal = globalThis.AbortSignal;
     const NotificationManager = await loadModule(context, {}, 'NotificationManager.js');
     const manager = new NotificationManager();
     await assert.rejects(manager.subscribe(), /Failed to save subscription/);
-    assert.equal(activeSubscription, null);
     assert.equal(await manager.isSubscribed(), false);
 
-    rollbackFails = true;
-    await assert.rejects(manager.subscribe(), /Failed to save subscription/);
     const reloaded = new NotificationManager();
     assert.ok(activeSubscription);
     assert.equal(await reloaded.isSubscribed(), false);
     accepted = true;
     assert.equal(await reloaded.subscribe(), true);
     assert.equal(await reloaded.isSubscribed(), true);
+    assert.equal(browserSubscriptions, 1);
 });
 
 test('SSE and the first wind GET do not wait for history and forecast', async (t) => {

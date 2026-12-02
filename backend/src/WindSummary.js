@@ -2,6 +2,7 @@
 // both show the same numbers and the very same chart.
 
 const HOUR = 60 * 60 * 1000;
+export const SUMMARY_DB_TIMEOUT = 5000;
 const SAMPLE_INTERVAL = 5 * 60 * 1000;
 const isValidSpeed = speed => Number.isFinite(speed) && speed >= 0 && speed <= 200;
 
@@ -41,12 +42,12 @@ export async function collectSummary({ dbManager, forecastModelManager, forecast
   const hour = Number(bangkok(at).slice(11, 13));
 
   const [today, trend, wave, snapshot] = await Promise.all([
-    dbManager.getDataInRange('pak_nam_pran', `${date}T00:00:00+07:00`, new Date(at + 1).toISOString()),
+    dbManager.getDataInRange('pak_nam_pran', `${date}T00:00:00+07:00`, new Date(at + 1).toISOString(), SUMMARY_DB_TIMEOUT),
     dbManager.calculateTrend('pak_nam_pran', new Date(at)),
     // Outside the 6:00-19:00 working window no wave is shown
     hour >= 6 && hour < 19 && forecastCollector ? forecastCollector.getWaveHeight(date, hour) : null,
     forecastModelManager
-      ? forecastModelManager.getBestModel()
+      ? forecastModelManager.getBestModel(SUMMARY_DB_TIMEOUT)
         .then(model => forecastModelManager.getSnapshotForecast(model, date, new Date(at)))
         // without a forecast the card still shows what is measured
         .catch(error => (console.warn('⚠ Forecast snapshot unavailable:', error.message), []))

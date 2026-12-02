@@ -1,7 +1,4 @@
 import config from './config.js';
-import LocalStorageManager from './settings/LocalStorageManager.js';
-
-const PENDING_REGISTRATION = 'jk_push_registration_pending';
 
 /**
  * NotificationManager - manages push notification subscriptions
@@ -12,7 +9,6 @@ class NotificationManager {
         this.apiBaseUrl = config.api.backend;
         this.isSupported = 'serviceWorker' in navigator && 'PushManager' in window;
         this.subscription = null;
-        this.registrationPending = LocalStorageManager.get(PENDING_REGISTRATION, false) === true;
     }
 
     /**
@@ -57,7 +53,6 @@ class NotificationManager {
             const registration = await navigator.serviceWorker.ready;
 
             const existing = await registration.pushManager.getSubscription();
-            if (!existing) this.setRegistrationPending(true);
             const subscription = existing ?? await registration.pushManager.subscribe({
                 userVisibleOnly: true,
                 applicationServerKey: this.urlBase64ToUint8Array(
@@ -65,26 +60,10 @@ class NotificationManager {
                 )
             });
 
-            try {
-                const response = await fetch(`${this.apiBaseUrl}/notifications/subscribe`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    signal: AbortSignal.timeout(config.intervals.windRequestTimeout),
-                    body: JSON.stringify(subscription)
-                });
-                if (!response.ok) throw new Error('Failed to save subscription');
-            } catch (error) {
-                // A subscription created in this attempt must not hide the retry banner.
-                if (!existing) {
-                    await subscription.unsubscribe().catch(rollbackError => {
-                        console.warn('Could not reset the push subscription:', rollbackError.message);
-                    });
-                }
-                throw error;
-            }
+            const response = await this.sendSubscription('subscribe', subscription);
+            if (!response.ok) throw new Error('Failed to save subscription');
 
             this.subscription = subscription;
-            this.setRegistrationPending(false);
             console.log('✓ Successfully subscribed to push notifications');
             return true;
         } catch (error) {
@@ -93,9 +72,13 @@ class NotificationManager {
         }
     }
 
-    setRegistrationPending(pending) {
-        this.registrationPending = pending;
-        LocalStorageManager.set(PENDING_REGISTRATION, pending);
+    sendSubscription(action, subscription) {
+        return fetch(`${this.apiBaseUrl}/notifications/${action}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: AbortSignal.timeout(config.intervals.windRequestTimeout),
+            body: JSON.stringify(subscription)
+        });
     }
 
     /**
@@ -128,7 +111,6 @@ class NotificationManager {
             });
 
             this.subscription = null;
-            this.setRegistrationPending(false);
             console.log('✓ Successfully unsubscribed from push notifications');
             return true;
         } catch (error) {
@@ -145,8 +127,9 @@ class NotificationManager {
             const registration = await navigator.serviceWorker.ready;
             const subscription = await registration.pushManager.getSubscription();
             this.subscription = subscription;
-            const pending = LocalStorageManager.get(PENDING_REGISTRATION, this.registrationPending);
-            return subscription !== null && pending !== true;
+            if (!subscription) return false;
+            const response = await this.sendSubscription('status', subscription);
+            return response.ok && (await response.json()).subscribed === true;
         } catch (error) {
             console.error('Error checking subscription status:', error);
             return false;

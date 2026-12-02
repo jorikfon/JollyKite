@@ -177,6 +177,7 @@ forecast_backtest
 | GET | `/notifications/check-conditions` | Отладка условий стабильности |
 | POST | `/notifications/apns/register` | Регистрация iOS-токена |
 | POST | `/notifications/apns/unregister` | Отписка iOS-токена |
+| POST | `/notifications/status` | Проверяет, зарегистрирована ли подписка браузера на сервере |
 | GET | `/version` | Версия приложения и SW |
 | GET | `/debug/db-stats` | Размеры таблиц, последние таймстемпы |
 | GET | `/health` | Health-check |

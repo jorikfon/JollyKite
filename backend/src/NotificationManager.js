@@ -43,16 +43,21 @@ export class NotificationManager {
     }
   }
 
-  saveSubscriptions() {
+  saveSubscriptions(subscriptions) {
+    const pendingPath = `${this.subscriptionsPath}.${process.pid}.tmp`;
     try {
       const dir = path.dirname(this.subscriptionsPath);
       if (!fs.existsSync(dir)) {
         fs.mkdirSync(dir, { recursive: true });
       }
-      fs.writeFileSync(this.subscriptionsPath, JSON.stringify(this.subscriptions, null, 2));
+      fs.writeFileSync(pendingPath, JSON.stringify(subscriptions, null, 2), { mode: 0o600 });
+      fs.renameSync(pendingPath, this.subscriptionsPath);
     } catch (error) {
+      try { fs.rmSync(pendingPath, { force: true }); } catch {}
       console.error('Error saving subscriptions:', error.message);
+      return false;
     }
+    return true;
   }
 
   loadNotificationLog() {
@@ -80,42 +85,34 @@ export class NotificationManager {
     }
   }
 
-  /**
-   * Add a new push subscription
-   */
-  addSubscription(subscription) {
-    // Check if subscription already exists
-    const exists = this.subscriptions.some(
-      sub => sub.endpoint === subscription.endpoint
-    );
+  hasSubscription(subscription) {
+    const { endpoint, keys } = subscription ?? {};
+    if (typeof endpoint !== 'string' || !keys?.auth || !keys?.p256dh) return false;
+    return this.subscriptions.some(sub => sub.endpoint === endpoint
+      && sub.keys?.auth === keys.auth && sub.keys?.p256dh === keys.p256dh);
+  }
 
-    if (!exists) {
-      this.subscriptions.push({
-        ...subscription,
-        createdAt: new Date().toISOString()
-      });
-      this.saveSubscriptions();
-      console.log('✓ New push subscription added');
-      return true;
+  addSubscription(subscription) {
+    if (this.hasSubscription(subscription)) return false;
+    const subscriptions = this.subscriptions.filter(sub => sub.endpoint !== subscription.endpoint);
+    subscriptions.push({ ...subscription, createdAt: new Date().toISOString() });
+    if (!this.saveSubscriptions(subscriptions)) {
+      throw new Error('Could not persist push subscription');
     }
-    return false;
+    this.subscriptions = subscriptions;
+    console.log('✓ Push subscription saved');
+    return true;
   }
 
   /**
    * Remove a push subscription
    */
   removeSubscription(endpoint) {
-    const initialLength = this.subscriptions.length;
-    this.subscriptions = this.subscriptions.filter(
-      sub => sub.endpoint !== endpoint
-    );
-
-    if (this.subscriptions.length < initialLength) {
-      this.saveSubscriptions();
-      console.log('✓ Push subscription removed');
-      return true;
-    }
-    return false;
+    const subscriptions = this.subscriptions.filter(sub => sub.endpoint !== endpoint);
+    if (subscriptions.length === this.subscriptions.length || !this.saveSubscriptions(subscriptions)) return false;
+    this.subscriptions = subscriptions;
+    console.log('✓ Push subscription removed');
+    return true;
   }
 
   /**

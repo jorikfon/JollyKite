@@ -3,7 +3,7 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 import path from 'path';
 import * as share from './ShareCard.js';
-import { buildChart, collectSummary } from './WindSummary.js';
+import { SUMMARY_DB_TIMEOUT, buildChart, collectSummary } from './WindSummary.js';
 
 // Absolute origin for share links and og:image; nginx hides the real scheme behind Caddy
 const PUBLIC_URL = process.env.PUBLIC_URL || 'https://pnp.miko.ru';
@@ -130,7 +130,7 @@ export class ApiRouter {
       let key;
       let work;
       try {
-        lookup ??= this.dbManager.getLatestData('pak_nam_pran', 5000).finally(() => { lookup = null; });
+        lookup ??= this.dbManager.getLatestData('pak_nam_pran', SUMMARY_DB_TIMEOUT).finally(() => { lookup = null; });
         const row = await lookup;
         if (!row) return res.status(404).json({ error: 'No wind data available' });
         key = String(new Date(row.timestamp).getTime());
@@ -1095,6 +1095,11 @@ export class ApiRouter {
       } catch (error) {
         res.status(500).json({ error: error.message });
       }
+    });
+
+    this.router.post('/notifications/status', (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ subscribed: this.notificationManager.hasSubscription(req.body) });
     });
 
     // Unsubscribe from push notifications

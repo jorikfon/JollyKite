@@ -1,3 +1,5 @@
+import { SUMMARY_DB_TIMEOUT } from './WindSummary.js';
+
 /**
  * DatabaseManager - manages the working database for real-time wind data
  * Stores detailed measurements with 1-minute granularity
@@ -126,30 +128,33 @@ export class DatabaseManager {
   /**
    * Get all raw measurements in a time range, ordered ascending.
    */
-  async getDataInRange(stationId, fromIso, toIso) {
-    const { rows } = await this.pool.query(
-      `SELECT * FROM wind_data
+  async getDataInRange(stationId, fromIso, toIso, queryTimeout) {
+    const { rows } = await this.pool.query({
+      text: `SELECT * FROM wind_data
        WHERE station_id = $1 AND timestamp >= $2 AND timestamp < $3
        ORDER BY timestamp ASC`,
-      [stationId, fromIso, toIso]
-    );
+      values: [stationId, fromIso, toIso],
+      query_timeout: queryTimeout
+    });
     return rows;
   }
 
   async getShareSummary(timestamp, direction) {
-    const { rows } = await this.pool.query(
-      'SELECT summary FROM wind_share_summaries WHERE timestamp = $1 AND wind_direction = $2',
-      [timestamp, direction]
-    );
+    const { rows } = await this.pool.query({
+      text: 'SELECT summary FROM wind_share_summaries WHERE timestamp = $1 AND wind_direction = $2',
+      values: [timestamp, direction],
+      query_timeout: SUMMARY_DB_TIMEOUT
+    });
     return rows[0]?.summary ?? null;
   }
 
   async saveShareSummary(timestamp, direction, summary) {
-    const { rows } = await this.pool.query(
-      `INSERT INTO wind_share_summaries (timestamp, wind_direction, summary) VALUES ($1, $2, $3)
+    const { rows } = await this.pool.query({
+      text: `INSERT INTO wind_share_summaries (timestamp, wind_direction, summary) VALUES ($1, $2, $3)
        ON CONFLICT (timestamp, wind_direction) DO NOTHING RETURNING summary`,
-      [timestamp, direction, summary]
-    );
+      values: [timestamp, direction, summary],
+      query_timeout: SUMMARY_DB_TIMEOUT
+    });
     return rows[0]?.summary ?? this.getShareSummary(timestamp, direction);
   }
 
@@ -201,15 +206,16 @@ export class DatabaseManager {
    * Последний отсчёт каждого пятиминутного интервала для проверки устойчивости.
    */
   async getLastMeasurements(count = 4, stationId = 'pak_nam_pran', asOf = null) {
-    const { rows } = await this.pool.query(
-      `SELECT DISTINCT ON (FLOOR(EXTRACT(EPOCH FROM timestamp) / 300)) *
+    const { rows } = await this.pool.query({
+      text: `SELECT DISTINCT ON (FLOOR(EXTRACT(EPOCH FROM timestamp) / 300)) *
        FROM wind_data
        WHERE station_id = $1 AND timestamp >= COALESCE($3::timestamptz, NOW()) - ($2 * INTERVAL '5 minutes')
          AND ($3::timestamptz IS NULL OR timestamp <= $3::timestamptz)
        ORDER BY FLOOR(EXTRACT(EPOCH FROM timestamp) / 300) DESC, timestamp DESC
        LIMIT $2`,
-      [stationId, count, asOf]
-    );
+      values: [stationId, count, asOf],
+      query_timeout: asOf ? SUMMARY_DB_TIMEOUT : undefined
+    });
     // Return in chronological order (oldest first)
     return rows.reverse();
   }
