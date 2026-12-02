@@ -32,6 +32,8 @@ export async function collectSummary({ dbManager, forecastModelManager, forecast
     forecastModelManager
       ? forecastModelManager.getBestModel()
         .then(model => forecastModelManager.getSnapshotForecast(model, date, new Date(at)))
+        // without a forecast the card still shows what is measured
+        .catch(error => (console.warn('⚠ Forecast snapshot unavailable:', error.message), []))
       : []
   ]);
 

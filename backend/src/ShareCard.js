@@ -126,7 +126,7 @@ export function buildSvg(card) {
       + '<path d="M632 279v6M632 289v1" stroke="#8B0000" stroke-width="3" stroke-linecap="round"/>'
       + text(660, 293, 28, card.t.offshore, 'font-weight="bold" fill="#8B0000"')
     : '';
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" font-family="Noto Sans, Noto Sans Thai" fill="#fff">
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" font-family="Noto Sans, Noto Sans Thai" fill="#fff">
 <defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2C5F7E"/><stop offset="0.5" stop-color="#1E4A66"/><stop offset="1" stop-color="#1A3A52"/></linearGradient></defs>
 <rect width="1200" height="630" fill="url(#bg)"/>
 ${text(40, 62, 38, 'Pak Nam Pran', 'font-weight="bold"')}
@@ -140,6 +140,8 @@ ${warning}
 ${buildChart(card.summary, { x: 40, y: 340, w: 1120, h: 215, id: 'line' })}
 ${text(1160, 620, 20, 'pnp.miko.ru', 'text-anchor="end" fill-opacity="0.6"')}
 </svg>`;
+  // resvg ignores the weight when it falls back to another font, so Thai runs name theirs
+  return svg.replace(/[\u0e00-\u0e7f]+/g, '<tspan font-family="Noto Sans Thai">$&</tspan>');
 }
 
 // Alpine packages font-noto + font-noto-thai (Dockerfile); elsewhere (dev) system fonts.

@@ -78,6 +78,23 @@ test('summary takes data as of the measurement and the next four forecast hours'
   assert.equal(result.measured.length, 1);
 });
 
+test('page text has no holes in any language', () => {
+  for (const lang of ['en', 'ru', 'de', 'th']) {
+    for (const over of [{}, { gust: null, wave: null, windDir: 270 }]) {
+      const page = buildPage(describe(summary(over), lang), { pageUrl: 'https://x/a', imageUrl: 'https://x/b' });
+      assert.doesNotMatch(page, /undefined|NaN|null|\[object/);
+    }
+  }
+});
+
+test('forecast failure leaves the measured part of the summary', async () => {
+  const result = await collectSummary({
+    dbManager: { getDataInRange: async () => [], calculateTrend: async () => ({ trend: 'insufficient_data' }) },
+    forecastModelManager: { getBestModel: async () => { throw new Error('db down'); } }
+  }, { timestamp: new Date(NOW) }, { windSpeedKnots: 18, windGustKnots: 20, windDir: 90 });
+  assert.deepEqual(result.forecast, []);
+});
+
 test('page uses Bangkok time and absolute OG urls', () => {
   assert.deepEqual(bangkokDateHour(NOW), { date: '2026-12-02', hour: 14 });
   assert.match(buildPage(describe(summary(), 'de'), { pageUrl: 'https://x/api/s/a', imageUrl: 'https://x/api/s/a/image' }),
