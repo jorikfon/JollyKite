@@ -176,6 +176,7 @@ class NotificationManager {
             return;
         }
 
+        buttonElement.dataset.notificationAction = subscribed ? 'unsubscribe' : 'subscribe';
         if (subscribed) {
             buttonElement.textContent = this.i18n ? this.i18n.t('notifications.disable') : '🔔 Отключить уведомления';
             buttonElement.classList.remove('opacity-50');

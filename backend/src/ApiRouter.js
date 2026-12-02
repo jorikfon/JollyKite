@@ -1086,11 +1086,16 @@ export class ApiRouter {
     this.router.post('/notifications/subscribe', (req, res) => {
       try {
         const subscription = req.body;
-        if (!subscription || !subscription.endpoint) {
+        const { endpoint, keys } = subscription ?? {};
+        if (typeof endpoint !== 'string' || !endpoint
+          || typeof keys?.auth !== 'string' || !keys.auth || typeof keys?.p256dh !== 'string' || !keys.p256dh) {
           return res.status(400).json({ error: 'Invalid subscription' });
         }
 
         const added = this.notificationManager.addSubscription(subscription);
+        if (!added && !this.notificationManager.hasSubscription(subscription)) {
+          return res.status(409).json({ error: 'Subscription keys do not match' });
+        }
         res.json({ success: true, added });
       } catch (error) {
         res.status(500).json({ error: error.message });

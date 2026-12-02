@@ -93,9 +93,8 @@ export class NotificationManager {
   }
 
   addSubscription(subscription) {
-    if (this.hasSubscription(subscription)) return false;
-    const subscriptions = this.subscriptions.filter(sub => sub.endpoint !== subscription.endpoint);
-    subscriptions.push({ ...subscription, createdAt: new Date().toISOString() });
+    if (this.subscriptions.some(sub => sub.endpoint === subscription.endpoint)) return false;
+    const subscriptions = [...this.subscriptions, { ...subscription, createdAt: new Date().toISOString() }];
     if (!this.saveSubscriptions(subscriptions)) {
       throw new Error('Could not persist push subscription');
     }

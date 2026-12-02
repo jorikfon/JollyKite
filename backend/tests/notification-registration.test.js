@@ -17,6 +17,8 @@ test('push status confirms only saved subscriptions with matching browser keys',
   manager.saveSubscriptions = () => true;
   assert.equal(manager.addSubscription(subscription), true);
   assert.equal(manager.addSubscription(subscription), false);
+  assert.equal(manager.addSubscription({ endpoint: subscription.endpoint }), false);
+  assert.equal(manager.addSubscription({ ...subscription, keys: { ...subscription.keys, auth: 'wrong' } }), false);
   assert.equal(manager.hasSubscription(subscription), true);
   assert.equal(manager.hasSubscription({ endpoint: subscription.endpoint }), false);
   assert.equal(manager.hasSubscription({ ...subscription, keys: { ...subscription.keys, auth: 'wrong' } }), false);

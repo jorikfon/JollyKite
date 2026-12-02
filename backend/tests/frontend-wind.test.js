@@ -278,9 +278,14 @@ test('a failed server push registration leaves the browser free to retry', async
     const reloaded = new NotificationManager();
     assert.ok(activeSubscription);
     assert.equal(await reloaded.isSubscribed(), false);
+    const button = { dataset: {}, classList: { add() {}, remove() {} } };
+    await reloaded.updateUI(button);
+    assert.equal(button.dataset.notificationAction, 'subscribe');
     accepted = true;
     assert.equal(await reloaded.subscribe(), true);
     assert.equal(await reloaded.isSubscribed(), true);
+    await reloaded.updateUI(button);
+    assert.equal(button.dataset.notificationAction, 'unsubscribe');
     assert.equal(browserSubscriptions, 1);
 });
 

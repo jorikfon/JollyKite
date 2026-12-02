@@ -316,15 +316,14 @@ class App {
         if (!button) return;
 
         // Update button state
+        button.disabled = true;
         this.notificationManager.updateUI(button);
 
         // Handle button click
         button.addEventListener('click', async () => {
             try {
                 button.disabled = true;
-                const isSubscribed = await this.notificationManager.isSubscribed();
-
-                if (isSubscribed) {
+                if (button.dataset.notificationAction === 'unsubscribe') {
                     await this.notificationManager.unsubscribe();
                     alert('✓ Вы отписались от уведомлений');
                 } else {
