@@ -7,22 +7,26 @@ const TEXTS = {
   en: {
     locale: 'en-GB', now: 'now', kn: 'kn', gust: 'gusts', wave: 'wave', m: 'm', open: 'Live wind',
     gustLine: v => `Gusts up to ${v} kn`, trend: v => `${v} kn in 30 min`, flat: 'No change in 30 min',
-    stable: 'Direction steady', variable: 'Direction variable', changing: 'Direction shifting', offshore: 'Offshore wind'
+    stable: 'Direction steady', variable: 'Direction variable', changing: 'Direction shifting',
+    offshore: 'Offshore wind', dangerous: 'Dangerously strong wind'
   },
   ru: {
     locale: 'ru-RU', now: 'сейчас', kn: 'уз', gust: 'порывы', wave: 'волна', m: 'м', open: 'Живой ветер',
     gustLine: v => `Порывы до ${v} уз`, trend: v => `${v} уз за 30 мин`, flat: 'Без изменений за 30 мин',
-    stable: 'Направление держится', variable: 'Направление переменное', changing: 'Направление меняется', offshore: 'Ветер от берега'
+    stable: 'Направление держится', variable: 'Направление переменное', changing: 'Направление меняется',
+    offshore: 'Ветер от берега', dangerous: 'Опасно сильный ветер'
   },
   de: {
     locale: 'de-DE', now: 'jetzt', kn: 'kn', gust: 'Böen', wave: 'Welle', m: 'm', open: 'Wind live',
     gustLine: v => `Böen bis ${v} kn`, trend: v => `${v} kn in 30 Min.`, flat: '30 Min. unverändert',
-    stable: 'Richtung stabil', variable: 'Richtung wechselhaft', changing: 'Richtung dreht', offshore: 'Ablandiger Wind'
+    stable: 'Richtung stabil', variable: 'Richtung wechselhaft', changing: 'Richtung dreht',
+    offshore: 'Ablandiger Wind', dangerous: 'Gefährlich starker Wind'
   },
   th: {
     locale: 'th-TH', now: 'ตอนนี้', kn: 'นอต', gust: 'กระโชก', wave: 'คลื่น', m: 'ม.', open: 'ลมสด',
     gustLine: v => `กระโชกถึง ${v} นอต`, trend: v => `${v} นอต ใน 30 นาที`, flat: 'คงที่ใน 30 นาที',
-    stable: 'ทิศลมนิ่ง', variable: 'ทิศลมแปรปรวน', changing: 'ทิศลมเปลี่ยน', offshore: 'ลมพัดออกจากฝั่ง'
+    stable: 'ทิศลมนิ่ง', variable: 'ทิศลมแปรปรวน', changing: 'ทิศลมเปลี่ยน',
+    offshore: 'ลมพัดออกจากฝั่ง', dangerous: 'ลมแรงอันตราย'
   }
 };
 export const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -87,6 +91,7 @@ export function shareLine(card, when) {
     `${card.speed} ${card.t.kn}`,
     card.gust != null && `${card.t.gust} ${card.gust}`,
     `${card.type}${mark}`,
+    card.mark === 'danger' && card.type !== 'offshore' && card.t.dangerous,
     card.wave
   ].filter(Boolean);
   return `Pak Nam Pran ${when}: ${parts.join(', ')}`;
@@ -124,12 +129,13 @@ export function buildSvg(card) {
     card.trend && [card.trend, 28, '', card.rise ? 30 : 0],
     details && [details.charAt(0).toUpperCase() + details.slice(1), 28, '']
   ].filter(Boolean).map(([content, size, extra, indent = 0], i) => text(600 + indent, 138 + i * 46, size, content, extra)).join('');
-  // Offshore is words, not a hue: the speed colour must never read as "safe"
-  const warning = card.type === 'offshore'
+  const warningText = card.type === 'offshore' ? card.t.offshore
+    : card.mark === 'danger' ? card.t.dangerous : null;
+  const warning = warningText
     ? '<rect x="600" y="256" width="400" height="54" rx="14" fill="#fff"/>'
       + '<path d="M632 270 L645 294 L619 294 Z" fill="none" stroke="#8B0000" stroke-width="4" stroke-linejoin="round"/>'
       + '<path d="M632 279v6M632 289v1" stroke="#8B0000" stroke-width="3" stroke-linecap="round"/>'
-      + text(660, 293, 28, card.t.offshore, 'font-weight="bold" fill="#8B0000"')
+      + text(660, 293, 28, warningText, 'font-weight="bold" fill="#8B0000"')
     : '';
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" font-family="Noto Sans, Noto Sans Thai" fill="#fff">
 <defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2C5F7E"/><stop offset="0.5" stop-color="#1E4A66"/><stop offset="1" stop-color="#1A3A52"/></linearGradient></defs>

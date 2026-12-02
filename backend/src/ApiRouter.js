@@ -107,10 +107,7 @@ export class ApiRouter {
       ?? collectSummary(this, row, wind);
   }
 
-  async getSummaryReading(value) {
-    if (typeof value !== 'string' || !/^\d{13}$/.test(value)) return null;
-    const at = Number(value);
-    if (!isShareTime(at)) return null;
+  async getSummaryReading(at) {
     const [row] = await this.dbManager.getDataInRange(
       'pak_nam_pran', new Date(at).toISOString(), new Date(at + 1).toISOString()
     );
@@ -123,69 +120,83 @@ export class ApiRouter {
   }
 
   setupShareRoutes() {
-    const limitRequests = max => {
-      let pending = 0;
-      return handler => async (req, res) => {
-        res.setHeader('Cache-Control', 'no-store');
-        if (pending >= max) return res.setHeader('Retry-After', '2').status(503).end();
-        pending++;
-        try {
-          await handler(req, res);
-        } finally {
-          pending--;
-        }
-      };
+    const readings = new Map();
+    const busy = res => res.setHeader('Retry-After', '2').status(503).end();
+    // A new reading costs one slot even if every browser requests it at once.
+    const withReading = (handler, message) => async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      const at = req.query.at;
+      const latest = req.method !== 'POST' && at === undefined;
+      if (!latest && (typeof at !== 'string' || !/^\d{13}$/.test(at) || !isShareTime(Number(at)))) {
+        return res.status(404).json({ error: 'No wind data available' });
+      }
+      let work = readings.get(at);
+      if (!work) {
+        if (readings.size >= 8) return busy(res);
+        work = {
+          row: latest ? this.dbManager.getLatestData() : this.getSummaryReading(Number(at)),
+          requests: 0,
+          saved: new Map()
+        };
+        readings.set(at, work);
+      }
+      if (work.requests >= 128) return busy(res);
+      work.requests++;
+      try {
+        const row = await work.row;
+        if (!row) return res.status(404).json({ error: 'No wind data available' });
+        await handler(req, res, row, work);
+      } catch (error) {
+        console.error(message, error.message);
+        res.status(500).json({ error: message });
+      } finally {
+        if (--work.requests === 0) readings.delete(at);
+      }
     };
     // A preview burst must leave room for people viewing or sharing the live wind.
-    const interactive = limitRequests(8);
-    const preview = limitRequests(4);
+    let pendingPreviews = 0;
+    const preview = handler => async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      if (pendingPreviews >= 4) return busy(res);
+      pendingPreviews++;
+      try {
+        await handler(req, res);
+      } finally {
+        pendingPreviews--;
+      }
+    };
 
     // Top block of the home screen: the same data and chart as the share card
-    this.router.get('/wind/summary', interactive(async (req, res) => {
-      try {
-        const row = req.query.at === undefined
-          ? await this.dbManager.getLatestData()
-          : await this.getSummaryReading(req.query.at);
-        if (!row) return res.status(404).json({ error: 'No wind data available' });
-        const summary = await this.getSummary(row);
-        const factor = req.query.unit === 'ms' ? 0.514444 : 1;
-        const { timestamp, trendChange, direction, wave } = summary;
-        res.json({
-          timestamp, trendChange, direction, wave,
-          chart: `<svg viewBox="0 0 550 260" width="100%" aria-hidden="true">${
-            buildChart(summary, { x: 4, y: 40, w: 537, h: 175, id: 'windLine', factor })}</svg>`
-        });
-      } catch (error) {
-        console.error('✗ Wind summary error:', error.message);
-        res.status(500).json({ error: 'Summary unavailable' });
-      }
-    }));
+    this.router.get('/wind/summary', withReading(async (req, res, row) => {
+      const summary = await this.getSummary(row);
+      const factor = req.query.unit === 'ms' ? 0.514444 : 1;
+      const { timestamp, trendChange, direction, wave } = summary;
+      res.json({
+        timestamp, trendChange, direction, wave,
+        chart: `<svg viewBox="0 0 550 260" width="100%" aria-hidden="true">${
+          buildChart(summary, { x: 4, y: 40, w: 537, h: 175, id: 'windLine', factor })}</svg>`
+      });
+    }, 'Summary unavailable'));
 
     // Prepare a stable link before opening the native share sheet.
-    this.router.post('/share', interactive(async (req, res) => {
-      try {
-        const row = await this.getSummaryReading(req.query.at);
-        if (!row) {
-          return res.status(404).json({ error: 'No wind data available' });
-        }
-        const wind = this.formatWindData(row);
-        if (req.query.dir !== String(wind.windDir) || !Number.isInteger(wind.windDir) || wind.windDir < 0 || wind.windDir > 360) {
-          return res.status(409).json({ error: 'Displayed wind direction no longer matches' });
-        }
-        const lang = share.pickLang(req.query.lang);
-        const saved = await this.dbManager.getShareSummary(row.timestamp, wind.windDir)
-          ?? await this.dbManager.saveShareSummary(row.timestamp, wind.windDir, await this.getSummary(row, wind));
-        const card = share.describe(saved, lang);
-        res.json({
-          title: 'Pak Nam Pran',
-          text: share.shareLine(card, `${card.day} · ${card.time}`),
-          url: `${PUBLIC_URL}/api/s/${share.makeId(lang, row.timestamp, wind.windDir)}`
-        });
-      } catch (error) {
-        console.error('✗ Share error:', error.message);
-        res.status(500).json({ error: 'Share unavailable' });
+    this.router.post('/share', withReading(async (req, res, row, work) => {
+      const wind = this.formatWindData(row);
+      const dir = wind.windDir;
+      if (req.query.dir !== String(dir) || !Number.isInteger(dir) || dir < 0 || dir > 360) {
+        return res.status(409).json({ error: 'Displayed wind direction no longer matches' });
       }
-    }));
+      if (!work.saved.has(dir)) {
+        const saved = this.getSummary(row, wind).then(summary => this.dbManager.saveShareSummary(row.timestamp, dir, summary));
+        work.saved.set(dir, saved);
+      }
+      const lang = share.pickLang(req.query.lang);
+      const card = share.describe(await work.saved.get(dir), lang);
+      res.json({
+        title: 'Pak Nam Pran',
+        text: share.shareLine(card, `${card.day} · ${card.time}`),
+        url: `${PUBLIC_URL}/api/s/${share.makeId(lang, row.timestamp, dir)}`
+      });
+    }, 'Share unavailable'));
 
     // Landing page with OG tags (under /api so the production nginx needs no change)
     this.router.get('/s/:id', preview(async (req, res) => {

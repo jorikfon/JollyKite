@@ -115,6 +115,44 @@ test('an ongoing batch of previews leaves room for the live outlook', { timeout:
   }
 });
 
+test('concurrent visitors share the lookup and save for the same reading', { timeout: 3000 }, async t => {
+  const timestamp = Date.now() - 1000;
+  const reading = Promise.withResolvers();
+  let lookups = 0;
+  let saves = 0;
+  const router = Object.create(ApiRouter.prototype);
+  router.router = express.Router();
+  router.dbManager = {
+    getDataInRange: () => { lookups++; return reading.promise; },
+    getShareSummary: async () => null,
+    saveShareSummary: async (date, direction, data) => { saves++; return data; }
+  };
+  router.formatWindData = () => ({ windDir: 90 });
+  router.getSummary = async () => summary({ timestamp: new Date(timestamp).toISOString() });
+  router.setupShareRoutes();
+  const app = express();
+  const arrived = Promise.withResolvers();
+  let requests = 0;
+  app.use('/api', (req, res, next) => {
+    if (++requests === 12) arrived.resolve();
+    next();
+  }, router.router);
+  const server = app.listen(0, '127.0.0.1');
+  t.after(() => server.close());
+  await new Promise(resolve => server.once('listening', resolve));
+  const base = `http://127.0.0.1:${server.address().port}/api`;
+  const clients = Array.from({ length: 6 }, () => [
+    fetch(`${base}/wind/summary?at=${timestamp}`),
+    fetch(`${base}/share?at=${timestamp}&dir=90`, { method: 'POST' })
+  ]).flat();
+  await arrived.promise;
+  reading.resolve([{ timestamp: new Date(timestamp) }]);
+  const responses = await Promise.all(clients);
+  assert.ok(responses.every(response => response.status === 200));
+  assert.equal(lookups, 1);
+  assert.equal(saves, 1);
+});
+
 test('line shows wave with tilde in sender language, no forecast word, no kite', () => {
   const card = describe(summary(), 'ru');
   assert.equal(shareLine(card, card.t.now), 'Pak Nam Pran сейчас: 18 уз, порывы 24, onshore ✅, волна ~0,5 м');
@@ -130,6 +168,12 @@ test('card shows trend, steadiness, forecast values; offshore is spelled out', (
   assert.doesNotMatch(svg, /Ветер от берега|JollyKite/);
   assert.match(buildSvg(describe(summary({ windDir: 270 }), 'ru')), /Ветер от берега/);
   clean(svg);
+});
+
+test('the share image spells out the danger of extreme onshore wind', () => {
+  const card = describe(summary({ speed: 32, windDir: 90 }), 'en');
+  assert.match(buildSvg(card), /Dangerously strong wind/);
+  assert.match(shareLine(card, '14:00'), /Dangerously strong wind/);
 });
 
 test('Thai card avoids sara am: the server renderer misplaces it', () => {

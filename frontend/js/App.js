@@ -463,7 +463,7 @@ class App {
         // Обновление меток шкалы градиентного бара
         this.updateWindBarLabels(currentUnit);
 
-        // Порывы, время замера, предупреждение offshore; строки статуса очищаются
+        // Порывы, время замера и предупреждение об опасном ветре
         const gustLine = document.getElementById('windGustLine');
         if (gustLine) {
             gustLine.textContent = windData.windGustKnots === null || windData.windGustKnots === undefined ? ''
@@ -480,8 +480,14 @@ class App {
             windTime.textContent = `${format({ day: 'numeric', month: 'long' })} · ${format({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}`;
         }
 
-        const offshore = document.getElementById('windOffshore');
-        if (offshore) offshore.hidden = !windData.safety?.isOffshore;
+        const warning = document.getElementById('windWarning');
+        const warningText = document.getElementById('windWarningText');
+        if (warning && warningText) {
+            const reason = windData.safety?.isOffshore ? 'summary.offshore'
+                : windData.safety?.level === 'danger' ? windData.safety.i18nKey : null;
+            warning.hidden = !reason;
+            warningText.textContent = reason ? this.i18nManager.t(reason) : '';
+        }
 
         for (const id of ['windTitle', 'windSubtitle']) {
             const status = document.getElementById(id);
