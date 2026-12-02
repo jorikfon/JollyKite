@@ -45,7 +45,7 @@ export class ApiRouter {
     this.router = express.Router();
     this.sseClients = []; // Connected SSE clients
     this.shareImages = new Map(); // share id -> Promise<PNG>
-    this.summaries = new Map(); // measurement time -> { created, summary }
+    this.summaries = new Map(); // time and calibrated direction -> { created, summary }
     this.windCollector.on('primaryUpdate', () => {
       this.broadcastLatestWindData().catch(error => {
         console.error('✗ Ошибка рассылки обновления ветра:', error.message);
@@ -87,12 +87,12 @@ export class ApiRouter {
   }
 
   /** Cached: every client asks for it on every new reading. */
-  getSummary(row) {
-    const key = new Date(row.timestamp).getTime();
+  getSummary(row, wind = this.formatWindData(row)) {
+    const key = `${new Date(row.timestamp).getTime()}-${wind.windDir}`;
     let entry = this.summaries.get(key);
     // 5 minutes, so a temporary wave or snapshot miss does not stick to this measurement
     if (!entry || Date.now() - entry.created > 5 * 60 * 1000) {
-      entry = { created: Date.now(), summary: this.loadSummary(row) };
+      entry = { created: Date.now(), summary: this.loadSummary(row, wind) };
       entry.summary.catch(() => {
         if (this.summaries.get(key) === entry) this.summaries.delete(key);
       });
@@ -102,9 +102,9 @@ export class ApiRouter {
     return entry.summary;
   }
 
-  async loadSummary(row) {
-    return await this.dbManager.getShareSummary(row.timestamp)
-      ?? collectSummary(this, row, this.formatWindData(row));
+  async loadSummary(row, wind) {
+    return await this.dbManager.getShareSummary(row.timestamp, wind.windDir)
+      ?? collectSummary(this, row, wind);
   }
 
   async getSummaryReading(value) {
@@ -117,8 +117,8 @@ export class ApiRouter {
     return row;
   }
 
-  async findShareCard({ timestamp, lang }) {
-    const summary = await this.dbManager.getShareSummary(new Date(timestamp));
+  async findShareCard({ timestamp, lang, direction }) {
+    const summary = await this.dbManager.getShareSummary(new Date(timestamp), direction);
     return summary ? share.describe(summary, lang) : null;
   }
 
@@ -168,14 +168,18 @@ export class ApiRouter {
         if (!row) {
           return res.status(404).json({ error: 'No wind data available' });
         }
+        const wind = this.formatWindData(row);
+        if (req.query.dir !== String(wind.windDir) || !Number.isInteger(wind.windDir) || wind.windDir < 0 || wind.windDir > 360) {
+          return res.status(409).json({ error: 'Displayed wind direction no longer matches' });
+        }
         const lang = share.pickLang(req.query.lang);
-        const saved = await this.dbManager.getShareSummary(row.timestamp)
-          ?? await this.dbManager.saveShareSummary(row.timestamp, await this.getSummary(row));
+        const saved = await this.dbManager.getShareSummary(row.timestamp, wind.windDir)
+          ?? await this.dbManager.saveShareSummary(row.timestamp, wind.windDir, await this.getSummary(row, wind));
         const card = share.describe(saved, lang);
         res.json({
           title: 'Pak Nam Pran',
           text: share.shareLine(card, `${card.day} · ${card.time}`),
-          url: `${PUBLIC_URL}/api/s/${share.makeId(lang, row.timestamp)}`
+          url: `${PUBLIC_URL}/api/s/${share.makeId(lang, row.timestamp, wind.windDir)}`
         });
       } catch (error) {
         console.error('✗ Share error:', error.message);

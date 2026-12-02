@@ -2,6 +2,7 @@
 // both show the same numbers and the very same chart.
 
 const HOUR = 60 * 60 * 1000;
+const SAMPLE_INTERVAL = 5 * 60 * 1000;
 const isValidSpeed = speed => Number.isFinite(speed) && speed >= 0 && speed <= 200;
 
 // Same steps as getWindColor() of the PWA charts: [from knots, colour]
@@ -16,8 +17,21 @@ const inkColor = color => (color === '#8B0000' ? '#FF2D55' : color);
 const bangkok = ms => new Date(ms + 7 * HOUR).toISOString();
 const clock = ms => bangkok(ms).slice(11, 16);
 
+function averageForCorrection(measurements) {
+  const buckets = new Map();
+  for (const { at, knots } of measurements) {
+    const start = Math.floor(at / SAMPLE_INTERVAL) * SAMPLE_INTERVAL;
+    if (!buckets.has(start)) buckets.set(start, { sum: 0, count: 0 });
+    const bucket = buckets.get(start);
+    bucket.sum += knots;
+    bucket.count++;
+  }
+  return Array.from(buckets, ([start, { sum, count }]) =>
+    ({ time: new Date(start).toISOString(), avg_speed: sum / count }));
+}
+
 /**
- * Data as known at the time of `row`, so a link opened later shows the same card.
+ * Build the summary for `row` before it is saved for sharing.
  * `wind` is the formatted (calibrated) row.
  */
 export async function collectSummary({ dbManager, forecastModelManager, forecastCollector }, row, wind) {
@@ -39,12 +53,14 @@ export async function collectSummary({ dbManager, forecastModelManager, forecast
       : []
   ]);
   const forecast = snapshot.filter(point => isValidSpeed(point.speed));
-  const measurements = today.filter(row => isValidSpeed(Number(row.wind_speed_knots)));
+  const measurements = today
+    .map(row => ({ at: new Date(row.timestamp).getTime(), knots: Number(row.wind_speed_knots) }))
+    .filter(point => isValidSpeed(point.knots));
 
   // The same intraday correction as the "today" timeline (/wind/today/full)
   const factor = forecast.length && forecastCollector
     ? forecastCollector.calculateCorrectionFactor(
-      measurements.map(r => ({ time: new Date(r.timestamp).toISOString(), avg_speed: Number(r.wind_speed_knots) })),
+      averageForCorrection(measurements),
       forecast.map(f => ({ date: `${date}T${String(f.hour).padStart(2, '0')}:00:00+07:00`, speed: f.speed })))
     : 1;
 
@@ -56,9 +72,7 @@ export async function collectSummary({ dbManager, forecastModelManager, forecast
     trendChange: trend.trend === 'insufficient_data' || !Number.isFinite(trend.change) ? null : trend.change,
     direction: ['stable', 'variable', 'changing'].includes(trend.directionTrend) ? trend.directionTrend : null,
     wave,
-    measured: measurements
-      .map(r => ({ at: new Date(r.timestamp).getTime(), knots: Number(r.wind_speed_knots) }))
-      .filter(p => p.at >= at - 2 * HOUR),
+    measured: measurements.filter(p => p.at >= at - 2 * HOUR),
     forecast: forecast
       .map(f => ({ at: Date.parse(`${date}T00:00:00+07:00`) + f.hour * HOUR, knots: f.speed * factor }))
       .filter(p => p.at > at && p.at <= at + 4 * HOUR)

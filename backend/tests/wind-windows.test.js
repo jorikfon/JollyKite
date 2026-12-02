@@ -78,15 +78,20 @@ test('выборка «на момент измерения» не видит б
 
 test('сохранённая сводка переживает повторную подготовку ссылки', { skip: !connectionString }, async t => {
   const db = await database(t);
-  await db.pool.query('CREATE TEMP TABLE wind_share_summaries (timestamp TIMESTAMPTZ PRIMARY KEY, summary JSONB NOT NULL)');
+  await db.pool.query(`CREATE TEMP TABLE wind_share_summaries (
+    timestamp TIMESTAMPTZ, wind_direction INTEGER, summary JSONB NOT NULL, PRIMARY KEY (timestamp, wind_direction)
+  )`);
   const timestamp = new Date();
   const first = { timestamp: timestamp.toISOString(), speed: 18 };
-  assert.deepEqual(await db.saveShareSummary(timestamp, first), first);
-  assert.deepEqual(await db.saveShareSummary(timestamp, { ...first, speed: 20 }), first);
-  assert.deepEqual(await db.getShareSummary(timestamp), first);
+  const corrected = { ...first, windDir: 270 };
+  assert.deepEqual(await db.saveShareSummary(timestamp, 90, first), first);
+  assert.deepEqual(await db.saveShareSummary(timestamp, 90, { ...first, speed: 20 }), first);
+  assert.deepEqual(await db.saveShareSummary(timestamp, 270, corrected), corrected);
+  assert.deepEqual(await db.getShareSummary(timestamp, 90), first);
+  assert.deepEqual(await db.getShareSummary(timestamp, 270), corrected);
 
   await db.cleanupShareSummaries(new Date(timestamp.getTime() + 1));
-  assert.equal(await db.getShareSummary(timestamp), null);
+  assert.equal(await db.getShareSummary(timestamp, 90), null);
 });
 
 test('снимок прогноза сохраняется целиком и использует часы Бангкока', { skip: !connectionString }, async t => {

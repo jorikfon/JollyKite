@@ -405,7 +405,7 @@ class App {
             this.windArrowController.updateWind(windData.windDir, windData.windSpeedKnots);
         }
 
-        this.shareButton.refresh(windData.timestamp);
+        this.shareButton.refresh(windData.timestamp, windData.windDir);
         this.windOutlook.refresh(windData.timestamp);
         if (isNew) {
             this.windStatistics.addMeasurement(windData);

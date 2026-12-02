@@ -1,5 +1,5 @@
 // Share card: text line, SVG/PNG image and OG page for one wind measurement.
-// The link id is "<lang>-<measurement time>"; all languages use the same saved summary.
+// All languages use the same saved summary for a measurement and calibrated direction.
 import fs from 'fs';
 import { SCALE, buildChart, windColor } from './WindSummary.js';
 
@@ -29,14 +29,17 @@ export const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 export const pickLang = lang => (Object.hasOwn(TEXTS, lang) ? lang : 'en');
 
-export const makeId = (lang, timestamp) =>
-  `${pickLang(lang)}-${new Date(timestamp).getTime().toString(36)}`;
+export const makeId = (lang, timestamp, direction) =>
+  `${pickLang(lang)}-${new Date(timestamp).getTime().toString(36)}-${direction.toString(36)}`;
 
 export function parseId(id) {
-  const match = /^(en|ru|de|th)-([0-9a-z]{1,10})$/.exec(id);
+  const match = /^(en|ru|de|th)-([0-9a-z]{1,10})-([0-9a-z]{1,2})$/.exec(id);
   if (!match) return null;
   const timestamp = parseInt(match[2], 36);
-  return makeId(match[1], timestamp) === id ? { lang: match[1], timestamp } : null;
+  const direction = parseInt(match[3], 36);
+  return direction <= 360 && makeId(match[1], timestamp, direction) === id
+    ? { lang: match[1], timestamp, direction }
+    : null;
 }
 
 /** Bangkok calendar date and hour of a measurement. */

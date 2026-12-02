@@ -17,14 +17,15 @@ const summary = (over = {}) => ({
 const clean = svg => assert.doesNotMatch(svg, /NaN|undefined|Infinity|null/);
 
 test('share id round-trips and rejects junk', () => {
-  assert.deepEqual(parseId(makeId('ru', at(NOW) + 123)), { lang: 'ru', timestamp: at(NOW) + 123 });
+  assert.deepEqual(parseId(makeId('ru', at(NOW) + 123, 270)), { lang: 'ru', timestamp: at(NOW) + 123, direction: 270 });
   assert.equal(parseId('xx-abc'), null);
   assert.equal(parseId('ru-<script>'), null);
-  assert.match(makeId('__proto__', NOW), /^en-/);
+  assert.match(makeId('__proto__', NOW, 90), /^en-/);
 });
 
 test('a shared reading keeps its original conditions after the summary cache is cleared', async t => {
   const timestamp = Date.now() - 1000;
+  let windDir = 90;
   const stored = new Map();
   const router = Object.create(ApiRouter.prototype);
   router.router = express.Router();
@@ -35,13 +36,14 @@ test('a shared reading keeps its original conditions after the summary cache is 
       assert.equal(from, new Date(timestamp).toISOString());
       return [{ timestamp: new Date(timestamp) }];
     },
-    getShareSummary: async date => stored.get(date.getTime()),
-    saveShareSummary: async (date, data) => {
-      stored.set(date.getTime(), data);
+    getShareSummary: async (date, direction) => stored.get(`${date.getTime()}-${direction}`),
+    saveShareSummary: async (date, direction, data) => {
+      stored.set(`${date.getTime()}-${direction}`, data);
       return data;
     }
   };
-  router.getSummary = async () => summary({ timestamp: new Date(timestamp), speed: 18.2 });
+  router.formatWindData = () => ({ windDir });
+  router.getSummary = async () => summary({ timestamp: new Date(timestamp), speed: 18.2, windDir });
   router.setupShareRoutes();
   const app = express();
   app.use('/api', router.router);
@@ -50,19 +52,28 @@ test('a shared reading keeps its original conditions after the summary cache is 
   await new Promise(resolve => server.once('listening', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
 
-  const response = await fetch(`${base}/api/share?lang=ru&at=${timestamp}`, { method: 'POST' });
+  const prepare = direction => fetch(`${base}/api/share?lang=ru&at=${timestamp}&dir=${direction}`, { method: 'POST' });
+  const response = await prepare(90);
   assert.equal(response.status, 200);
   const payload = await response.json();
   const path = new URL(payload.url).pathname;
-  assert.equal(path.split('/').at(-1), makeId('ru', timestamp));
+  assert.equal(path.split('/').at(-1), makeId('ru', timestamp, 90));
   assert.match(payload.text, /18 уз/);
+  windDir = 270;
+  assert.equal((await prepare(90)).status, 409);
+  const corrected = await prepare(270);
+  assert.equal(corrected.status, 200);
+  const next = await corrected.json();
+  assert.notEqual(next.url, payload.url);
+  assert.match(next.text, /offshore ⚠️/);
   router.getSummary = async () => { throw new Error('The sources must not be queried again'); };
   const landing = await fetch(base + path);
   assert.equal(landing.status, 200);
-  assert.match(await landing.text(), /18 уз/);
+  assert.match(await landing.text(), /onshore/);
+  assert.match(await (await fetch(base + new URL(next.url).pathname)).text(), /offshore/);
 });
 
-test('an ongoing batch of previews leaves room for the live outlook', async t => {
+test('an ongoing batch of previews leaves room for the live outlook', { timeout: 3000 }, async t => {
   const timestamp = Date.now() - 1000;
   const pendingPreview = Promise.withResolvers();
   const allAdmitted = Promise.withResolvers();
@@ -88,7 +99,7 @@ test('an ongoing batch of previews leaves room for the live outlook', async t =>
   const base = `http://127.0.0.1:${server.address().port}`;
 
   const previews = Array.from({ length: 12 }, async (_, index) => {
-    const response = await fetch(`${base}/api/s/${makeId('en', timestamp - index)}/image`);
+    const response = await fetch(`${base}/api/s/${makeId('en', timestamp - index, 90)}/image`);
     if (response.status === 503) account();
     return response.status;
   });
@@ -159,6 +170,31 @@ test('summary takes data as of the measurement and the next four forecast hours'
   assert.deepEqual(asked, [NOW]);
   assert.deepEqual(result.forecast.map(p => [(p.at - at(NOW)) / HOUR, p.knots]), [[1, 10], [2, 10], [3, 10], [4, 10]]);
   assert.equal(result.measured.length, 1);
+});
+
+test('forecast correction weights the five-minute observation intervals evenly', async () => {
+  const readings = [
+    { timestamp: '2026-12-02T06:40:00.000Z', wind_speed_knots: 10 },
+    { timestamp: '2026-12-02T06:45:00.000Z', wind_speed_knots: 16 },
+    { timestamp: '2026-12-02T06:45:30.000Z', wind_speed_knots: 20 }
+  ];
+  await collectSummary({
+    dbManager: {
+      getDataInRange: async () => readings,
+      calculateTrend: async () => ({ trend: 'insufficient_data' })
+    },
+    forecastModelManager: {
+      getBestModel: async () => 'm',
+      getSnapshotForecast: async () => [{ hour: 15, speed: 20 }]
+    },
+    forecastCollector: {
+      getWaveHeight: async () => null,
+      calculateCorrectionFactor: actual => {
+        assert.deepEqual(actual.map(point => point.avg_speed), [10, 18]);
+        return 1;
+      }
+    }
+  }, { timestamp: NOW }, { windSpeedKnots: 18, windDir: 90 });
 });
 
 test('page text has no holes in any language', () => {

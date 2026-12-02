@@ -21,20 +21,21 @@ class ShareButton {
         return true;
     }
 
-    async refresh(timestamp = this.timestamp) {
+    async refresh(timestamp = this.timestamp, direction = this.direction) {
         if (!this.button || !timestamp) return;
         const locale = this.i18n.getLocale();
-        const key = `${timestamp.getTime()}-${locale}`;
+        const key = `${timestamp.getTime()}-${direction}-${locale}`;
         if (this.key === key && (this.payload || this.pending)) return;
         this.key = key;
         this.timestamp = timestamp;
+        this.direction = direction;
         this.pending = true;
         const request = ++this.request;
         this.payload = null;
         this.button.disabled = true;
         let payload = null;
         try {
-            const query = new URLSearchParams({ lang: locale, at: timestamp.getTime() });
+            const query = new URLSearchParams({ lang: locale, at: timestamp.getTime(), dir: direction });
             const response = await fetch(`${config.api.backend}/share?${query}`, {
                 method: 'POST', signal: AbortSignal.timeout(config.intervals.windRequestTimeout)
             });

@@ -55,8 +55,10 @@ export class DatabaseManager {
 
     await this.pool.query(`
       CREATE TABLE IF NOT EXISTS wind_share_summaries (
-        timestamp TIMESTAMPTZ PRIMARY KEY,
-        summary JSONB NOT NULL
+        timestamp TIMESTAMPTZ NOT NULL,
+        wind_direction INTEGER NOT NULL,
+        summary JSONB NOT NULL,
+        PRIMARY KEY (timestamp, wind_direction)
       )
     `);
   }
@@ -134,21 +136,21 @@ export class DatabaseManager {
     return rows;
   }
 
-  async getShareSummary(timestamp) {
+  async getShareSummary(timestamp, direction) {
     const { rows } = await this.pool.query(
-      'SELECT summary FROM wind_share_summaries WHERE timestamp = $1',
-      [timestamp]
+      'SELECT summary FROM wind_share_summaries WHERE timestamp = $1 AND wind_direction = $2',
+      [timestamp, direction]
     );
     return rows[0]?.summary ?? null;
   }
 
-  async saveShareSummary(timestamp, summary) {
+  async saveShareSummary(timestamp, direction, summary) {
     const { rows } = await this.pool.query(
-      `INSERT INTO wind_share_summaries (timestamp, summary) VALUES ($1, $2)
-       ON CONFLICT (timestamp) DO NOTHING RETURNING summary`,
-      [timestamp, summary]
+      `INSERT INTO wind_share_summaries (timestamp, wind_direction, summary) VALUES ($1, $2, $3)
+       ON CONFLICT (timestamp, wind_direction) DO NOTHING RETURNING summary`,
+      [timestamp, direction, summary]
     );
-    return rows[0]?.summary ?? this.getShareSummary(timestamp);
+    return rows[0]?.summary ?? this.getShareSummary(timestamp, direction);
   }
 
   async cleanupShareSummaries(cutoff) {
