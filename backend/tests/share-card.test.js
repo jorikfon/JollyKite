@@ -62,6 +62,48 @@ test('a shared reading keeps its original conditions after the summary cache is 
   assert.match(await landing.text(), /18 уз/);
 });
 
+test('an ongoing batch of previews leaves room for the live outlook', async t => {
+  const timestamp = Date.now() - 1000;
+  const pendingPreview = Promise.withResolvers();
+  const allAdmitted = Promise.withResolvers();
+  let accountedFor = 0;
+  const account = () => { if (++accountedFor === 12) allAdmitted.resolve(); };
+  const router = Object.create(ApiRouter.prototype);
+  router.router = express.Router();
+  router.shareImages = new Map();
+  router.dbManager = {
+    getLatestData: async () => ({ timestamp: new Date(timestamp) }),
+    getShareSummary: () => {
+      account();
+      return pendingPreview.promise;
+    }
+  };
+  router.getSummary = async () => summary({ timestamp: new Date(timestamp).toISOString() });
+  router.setupShareRoutes();
+  const app = express();
+  app.use('/api', router.router);
+  const server = app.listen(0, '127.0.0.1');
+  t.after(() => server.close());
+  await new Promise(resolve => server.once('listening', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  const previews = Array.from({ length: 12 }, async (_, index) => {
+    const response = await fetch(`${base}/api/s/${makeId('en', timestamp - index)}/image`);
+    if (response.status === 503) account();
+    return response.status;
+  });
+
+  try {
+    await allAdmitted.promise;
+    const response = await fetch(base + '/api/wind/summary');
+    assert.equal(response.status, 200);
+    assert.match((await response.json()).chart, /<svg/);
+  } finally {
+    pendingPreview.resolve(null);
+    await Promise.all(previews);
+  }
+});
+
 test('line shows wave with tilde in sender language, no forecast word, no kite', () => {
   const card = describe(summary(), 'ru');
   assert.equal(shareLine(card, card.t.now), 'Pak Nam Pran сейчас: 18 уз, порывы 24, onshore ✅, волна ~0,5 м');

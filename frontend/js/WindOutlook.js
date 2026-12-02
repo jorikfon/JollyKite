@@ -23,12 +23,19 @@ class WindOutlook {
 
     async refresh(timestamp) {
         if (!timestamp) return;
+        const unit = this.unit();
+        const key = `${timestamp.getTime()}-${unit}`;
+        if (this.key === key && (this.data || this.pending)) return;
+        this.key = key;
+        this.pending = true;
         const request = ++this.request;
         this.data = null;
         this.render();
         try {
-            const query = new URLSearchParams({ unit: this.unit(), at: timestamp.getTime() });
-            const response = await fetch(`${config.api.backend}/wind/summary?${query}`);
+            const query = new URLSearchParams({ unit, at: timestamp.getTime() });
+            const response = await fetch(`${config.api.backend}/wind/summary?${query}`, {
+                signal: AbortSignal.timeout(config.intervals.windRequestTimeout)
+            });
             if (!response.ok) return;
             const data = await response.json();
             if (request !== this.request || !data.chart || Date.parse(data.timestamp) !== timestamp.getTime()) return;
@@ -36,6 +43,8 @@ class WindOutlook {
             this.render();
         } catch (error) {
             console.warn('Wind outlook unavailable:', error.message);
+        } finally {
+            if (request === this.request) this.pending = false;
         }
     }
 

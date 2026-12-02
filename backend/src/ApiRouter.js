@@ -7,7 +7,6 @@ import { buildChart, collectSummary } from './WindSummary.js';
 
 // Absolute origin for share links and og:image; nginx hides the real scheme behind Caddy
 const PUBLIC_URL = process.env.PUBLIC_URL || 'https://pnp.miko.ru';
-const MAX_SHARE_REQUESTS = 12;
 
 function isShareTime(timestamp) {
   const age = Date.now() - timestamp;
@@ -124,21 +123,25 @@ export class ApiRouter {
   }
 
   setupShareRoutes() {
-    // Bound DB and rendering work before any public request can enqueue it.
-    let pending = 0;
-    const limited = handler => async (req, res) => {
-      res.setHeader('Cache-Control', 'no-store');
-      if (pending >= MAX_SHARE_REQUESTS) return res.status(503).end();
-      pending++;
-      try {
-        await handler(req, res);
-      } finally {
-        pending--;
-      }
+    const limitRequests = max => {
+      let pending = 0;
+      return handler => async (req, res) => {
+        res.setHeader('Cache-Control', 'no-store');
+        if (pending >= max) return res.setHeader('Retry-After', '2').status(503).end();
+        pending++;
+        try {
+          await handler(req, res);
+        } finally {
+          pending--;
+        }
+      };
     };
+    // A preview burst must leave room for people viewing or sharing the live wind.
+    const interactive = limitRequests(8);
+    const preview = limitRequests(4);
 
     // Top block of the home screen: the same data and chart as the share card
-    this.router.get('/wind/summary', limited(async (req, res) => {
+    this.router.get('/wind/summary', interactive(async (req, res) => {
       try {
         const row = req.query.at === undefined
           ? await this.dbManager.getLatestData()
@@ -159,7 +162,7 @@ export class ApiRouter {
     }));
 
     // Prepare a stable link before opening the native share sheet.
-    this.router.post('/share', limited(async (req, res) => {
+    this.router.post('/share', interactive(async (req, res) => {
       try {
         const row = await this.getSummaryReading(req.query.at);
         if (!row) {
@@ -181,7 +184,7 @@ export class ApiRouter {
     }));
 
     // Landing page with OG tags (under /api so the production nginx needs no change)
-    this.router.get('/s/:id', limited(async (req, res) => {
+    this.router.get('/s/:id', preview(async (req, res) => {
       try {
         const parsed = share.parseId(req.params.id);
         if (!parsed || !isShareTime(parsed.timestamp)) {
@@ -198,7 +201,7 @@ export class ApiRouter {
       }
     }));
 
-    this.router.get('/s/:id/image', limited(async (req, res) => {
+    this.router.get('/s/:id/image', preview(async (req, res) => {
       const { id } = req.params;
       const parsed = share.parseId(id);
       if (!parsed || !isShareTime(parsed.timestamp)) return res.status(404).end();

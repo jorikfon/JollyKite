@@ -23,19 +23,27 @@ class ShareButton {
 
     async refresh(timestamp = this.timestamp) {
         if (!this.button || !timestamp) return;
+        const locale = this.i18n.getLocale();
+        const key = `${timestamp.getTime()}-${locale}`;
+        if (this.key === key && (this.payload || this.pending)) return;
+        this.key = key;
         this.timestamp = timestamp;
+        this.pending = true;
         const request = ++this.request;
         this.payload = null;
         this.button.disabled = true;
         let payload = null;
         try {
-            const query = new URLSearchParams({ lang: this.i18n.getLocale(), at: timestamp.getTime() });
-            const response = await fetch(`${config.api.backend}/share?${query}`, { method: 'POST' });
+            const query = new URLSearchParams({ lang: locale, at: timestamp.getTime() });
+            const response = await fetch(`${config.api.backend}/share?${query}`, {
+                method: 'POST', signal: AbortSignal.timeout(config.intervals.windRequestTimeout)
+            });
             if (response.ok) payload = await response.json();
         } catch (error) {
             console.warn('Share data unavailable:', error.message);
         }
         if (request !== this.request) return;
+        this.pending = false;
         this.payload = payload;
         this.button.disabled = !payload;
         this.button.hidden = !payload;
