@@ -2,6 +2,16 @@
  * Deutsche Übersetzungen für JollyKite
  */
 export default {
+  summary: {
+    gusts: 'Böen bis {value} {unit}',
+    change: '{value} {unit} in 30 Min.',
+    flat: '30 Min. unverändert',
+    stable: 'Richtung stabil',
+    variable: 'Richtung wechselhaft',
+    changing: 'Richtung dreht',
+    wave: 'Welle ~{value} m',
+    offshore: 'Ablandiger Wind',
+  },
   share: {
     button: 'Wind teilen',
     copied: 'Link kopiert',

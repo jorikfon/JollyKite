@@ -80,31 +80,6 @@ class WindDataManager {
         }
     }
 
-    /**
-     * Fetch wind trend from backend
-     * Returns trend data based on last 30 minutes of measurements
-     */
-    async fetchWindTrend() {
-        try {
-            const response = await fetch(`${this.backendApiUrl}/wind/trend`);
-            if (!response.ok) {
-                throw new Error(`Failed to fetch trend: ${response.status}`);
-            }
-            const trend = await response.json();
-            return trend;
-        } catch (error) {
-            console.error('Ошибка загрузки тренда:', error);
-            // Return default "insufficient data" trend on error
-            return {
-                trend: 'insufficient_data',
-                text: 'Недостаточно данных',
-                icon: '⏳',
-                color: '#808080',
-                change: 0,
-                percentChange: 0
-            };
-        }
-    }
 }
 
 export default WindDataManager;

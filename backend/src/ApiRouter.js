@@ -3,6 +3,7 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 import path from 'path';
 import * as share from './ShareCard.js';
+import { buildChart, collectSummary } from './WindSummary.js';
 
 // Absolute origin for share links and og:image; nginx hides the real scheme behind Caddy
 const PUBLIC_URL = process.env.PUBLIC_URL || 'https://pnp.miko.ru';
@@ -39,6 +40,7 @@ export class ApiRouter {
     this.router = express.Router();
     this.sseClients = []; // Connected SSE clients
     this.shareImages = new Map(); // share id -> Promise<PNG>
+    this.summaries = new Map(); // measurement time -> { created, summary }
     this.windCollector.on('primaryUpdate', () => {
       this.broadcastLatestWindData().catch(error => {
         console.error('✗ Ошибка рассылки обновления ветра:', error.message);
@@ -79,14 +81,22 @@ export class ApiRouter {
     this.broadcastWindUpdate(this.formatWindData(data), trend);
   }
 
+  /** Cached: every client asks for it on every new reading. */
+  getSummary(row) {
+    const key = new Date(row.timestamp).getTime();
+    let entry = this.summaries.get(key);
+    // 5 minutes, so a temporary wave or snapshot miss does not stick to this measurement
+    if (!entry || Date.now() - entry.created > 5 * 60 * 1000) {
+      entry = { created: Date.now(), summary: collectSummary(this, row, this.formatWindData(row)) };
+      entry.summary.catch(() => this.summaries.delete(key));
+      this.summaries.set(key, entry);
+      if (this.summaries.size > 40) this.summaries.delete(this.summaries.keys().next().value);
+    }
+    return entry.summary;
+  }
+
   async buildShareCard(row, lang) {
-    const wind = this.formatWindData(row);
-    const { date, hour } = share.bangkokDateHour(wind.timestamp);
-    // Outside the 6:00-19:00 working window no wave is shown
-    const wave = hour >= 6 && hour < 19 && this.forecastCollector
-      ? await this.forecastCollector.getWaveHeight(date, hour)
-      : null;
-    return share.describe(wind, wave, lang);
+    return share.describe(await this.getSummary(row), lang);
   }
 
   /** Card for a share id, null when the id is invalid, unknown or older than a week. */
@@ -102,6 +112,26 @@ export class ApiRouter {
   }
 
   setupShareRoutes() {
+    // Top block of the home screen: the same data and chart as the share card
+    this.router.get('/wind/summary', async (req, res) => {
+      try {
+        const row = await this.dbManager.getLatestData();
+        res.setHeader('Cache-Control', 'no-store');
+        if (!row) return res.status(404).json({ error: 'No wind data available' });
+        const summary = await this.getSummary(row);
+        const factor = req.query.unit === 'ms' ? 0.514444 : 1;
+        const { timestamp, trendChange, direction, wave } = summary;
+        res.json({
+          timestamp, trendChange, direction, wave,
+          chart: `<svg viewBox="0 0 550 260" width="100%" aria-hidden="true">${
+            buildChart(summary, { x: 4, y: 40, w: 537, h: 175, id: 'windLine', factor })}</svg>`
+        });
+      } catch (error) {
+        console.error('✗ Wind summary error:', error.message);
+        res.status(500).json({ error: 'Summary unavailable' });
+      }
+    });
+
     // Text and link for the share button
     this.router.get('/share', async (req, res) => {
       try {

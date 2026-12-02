@@ -2,6 +2,16 @@
  * Русские переводы для JollyKite
  */
 export default {
+  summary: {
+    gusts: 'Порывы до {value} {unit}',
+    change: '{value} {unit} за 30 мин',
+    flat: 'Без изменений за 30 мин',
+    stable: 'Направление держится',
+    variable: 'Направление переменное',
+    changing: 'Направление меняется',
+    wave: 'волна ~{value} м',
+    offshore: 'Ветер от берега',
+  },
   share: {
     button: 'Поделиться ветром',
     copied: 'Ссылка скопирована',

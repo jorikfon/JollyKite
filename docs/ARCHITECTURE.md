@@ -146,6 +146,7 @@ forecast_backtest
 | POST | `/wind/forecast/backtest` | Бэктест моделей через historical-forecast-api. Body: `{from, to, days?, modelIds?}`. Идемпотентно. |
 | GET | `/wind/forecast/backtest/summary` | RMSE/MAE/Bias по моделям + период наблюдений |
 | GET | `/wind/forecast/backtest/by-month` | MAE/Bias моделей по календарным месяцам (сезонный дрейф) |
+| GET | `/wind/summary?unit=` | Верхний блок главной: изменение за 30 мин, устойчивость направления, волна и SVG-график «2 ч замеров + 4 ч прогноза». Тот же `WindSummary.js` рисует карточку «Поделиться»; прогноз — из `forecast_snapshots` на момент замера |
 | GET | `/share?lang=` | Текст и ссылка для кнопки «Поделиться» (последний замер) |
 | GET | `/s/:id` | Страница шеринга с OG-тегами (`id` = `<lang>-<unix-время замера base36>`, живёт 7 дней, без записи в БД); путь под `/api`, чтобы не менять nginx |
 | GET | `/s/:id/image` | PNG 1200×630 (`@resvg/resvg-js`, шрифты `font-noto`/`font-noto-thai` из `Dockerfile`). Без расширения: `*.png` nginx отдаёт как статику |

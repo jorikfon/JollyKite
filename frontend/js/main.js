@@ -44,11 +44,9 @@ document.addEventListener('DOMContentLoaded', async function() {
 function showError(message) {
     const windTitle = document.getElementById('windTitle');
     const windSubtitle = document.getElementById('windSubtitle');
-    const windIcon = document.getElementById('windIcon');
 
-    if (windTitle) windTitle.textContent = 'Ошибка';
+    if (windTitle) windTitle.textContent = '⚠️ Ошибка';
     if (windSubtitle) windSubtitle.textContent = message;
-    if (windIcon) windIcon.textContent = '⚠️';
 }
 
 // Version check and Service Worker registration

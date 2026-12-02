@@ -1,14 +1,30 @@
 // Share card: text line, SVG/PNG image and OG page for one wind measurement.
 // Stateless: the link id is "<lang>-<measurement time>", so there is nothing to store or forge.
 import fs from 'fs';
+import { SCALE, buildChart, windColor } from './WindSummary.js';
 
 const TEXTS = {
-  en: { locale: 'en-GB', now: 'now', kn: 'kn', gust: 'gusts', wave: 'wave', m: 'm', open: 'Live wind' },
-  ru: { locale: 'ru-RU', now: 'сейчас', kn: 'уз', gust: 'порывы', wave: 'волна', m: 'м', open: 'Живой ветер' },
-  de: { locale: 'de-DE', now: 'jetzt', kn: 'kn', gust: 'Böen', wave: 'Welle', m: 'm', open: 'Wind live' },
-  th: { locale: 'th-TH', now: 'ตอนนี้', kn: 'นอต', gust: 'กระโชก', wave: 'คลื่น', m: 'ม.', open: 'ลมสด' }
+  en: {
+    locale: 'en-GB', now: 'now', kn: 'kn', gust: 'gusts', wave: 'wave', m: 'm', open: 'Live wind',
+    gustLine: v => `Gusts up to ${v} kn`, trend: v => `${v} kn in 30 min`, flat: 'No change in 30 min',
+    stable: 'Direction steady', variable: 'Direction variable', changing: 'Direction shifting', offshore: 'Offshore wind'
+  },
+  ru: {
+    locale: 'ru-RU', now: 'сейчас', kn: 'уз', gust: 'порывы', wave: 'волна', m: 'м', open: 'Живой ветер',
+    gustLine: v => `Порывы до ${v} уз`, trend: v => `${v} уз за 30 мин`, flat: 'Без изменений за 30 мин',
+    stable: 'Направление держится', variable: 'Направление переменное', changing: 'Направление меняется', offshore: 'Ветер от берега'
+  },
+  de: {
+    locale: 'de-DE', now: 'jetzt', kn: 'kn', gust: 'Böen', wave: 'Welle', m: 'm', open: 'Wind live',
+    gustLine: v => `Böen bis ${v} kn`, trend: v => `${v} kn in 30 Min.`, flat: '30 Min. unverändert',
+    stable: 'Richtung stabil', variable: 'Richtung wechselhaft', changing: 'Richtung dreht', offshore: 'Ablandiger Wind'
+  },
+  th: {
+    locale: 'th-TH', now: 'ตอนนี้', kn: 'นอต', gust: 'กระโชก', wave: 'คลื่น', m: 'ม.', open: 'ลมสด',
+    gustLine: v => `กระโชกถึง ${v} นอต`, trend: v => `${v} นอต ใน 30 นาที`, flat: 'คงที่ใน 30 นาที',
+    stable: 'ทิศลมนิ่ง', variable: 'ทิศลมแปรปรวน', changing: 'ทิศลมเปลี่ยน', offshore: 'ลมพัดออกจากฝั่ง'
+  }
 };
-const CARDINALS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 export const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 export const pickLang = lang => (Object.hasOwn(TEXTS, lang) ? lang : 'en');
@@ -37,22 +53,25 @@ function shore(direction, speed) {
   };
 }
 
-/** Everything the text and the image show, already localized. `wind` is formatWindData() output. */
-export function describe(wind, wave, lang) {
+/** Everything the text and the image show, already localized. `summary` is collectSummary() output. */
+export function describe(summary, lang) {
   const t = TEXTS[pickLang(lang)];
-  const date = new Date(wind.timestamp);
+  const date = new Date(summary.timestamp);
   const format = options => new Intl.DateTimeFormat(t.locale, { timeZone: 'Asia/Bangkok', ...options }).format(date);
+  const change = summary.trendChange == null ? null : Math.round(summary.trendChange);
   return {
     t,
+    summary,
     time: format({ hour: '2-digit', minute: '2-digit' }),
     day: format({ day: 'numeric', month: 'long' }),
-    speed: Math.round(wind.windSpeedKnots),
-    gust: wind.windGustKnots == null ? null : Math.round(wind.windGustKnots),
-    direction: wind.windDir,
-    cardinal: CARDINALS[Math.round(wind.windDir / 45) % 8],
-    ...shore(wind.windDir, wind.windSpeedKnots),
-    wave: wave == null ? null
-      : `${t.wave} ~${wave.toLocaleString(t.locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} ${t.m}`
+    speed: Math.round(summary.speed),
+    gust: summary.gust == null ? null : Math.round(summary.gust),
+    ...shore(summary.windDir, summary.speed),
+    rise: Math.sign(change ?? 0),
+    trend: change == null ? null : change === 0 ? t.flat : t.trend(change > 0 ? `+${change}` : `−${-change}`),
+    steadiness: summary.direction && t[summary.direction],
+    wave: summary.wave == null ? null
+      : `${t.wave} ~${summary.wave.toLocaleString(t.locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} ${t.m}`
   };
 }
 
@@ -70,25 +89,56 @@ export function shareLine(card, when) {
 
 const escapeXml = value => String(value).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
+function speedBar(x, y, w, knots) {
+  const max = 33;
+  const stops = SCALE.map(([from, color], i) => {
+    const to = SCALE[i + 1]?.[0] ?? max;
+    return `<stop offset="${Math.min(from + 1, max) / max}" stop-color="${color}"/><stop offset="${(to - 1) / max}" stop-color="${color}"/>`;
+  }).join('');
+  const marker = x + w * Math.min(knots, max) / max;
+  return `<linearGradient id="bar">${stops}</linearGradient>`
+    + `<rect x="${x}" y="${y}" width="${w}" height="18" rx="9" fill="url(#bar)"/>`
+    + `<rect x="${marker - 3}" y="${y - 6}" width="6" height="30" rx="3" fill="#fff" stroke="#1A3A52"/>`
+    + [0, 10, 20, 30].map(v =>
+      `<text x="${x + w * v / max}" y="${y + 44}" font-size="18" text-anchor="middle" fill-opacity="0.75">${v}</text>`).join('');
+}
+
 export function buildSvg(card) {
-  const color = { ok: '#22c55e', danger: '#f97316' }[card.mark] || '#facc15';
   const text = (x, y, size, content, extra = '') =>
     `<text x="${x}" y="${y}" font-size="${size}" ${extra}>${escapeXml(content)}</text>`;
-  const details = [card.gust != null && `${card.t.gust} ${card.gust} ${card.t.kn}`, card.wave]
-    .filter(Boolean).join('  ·  ');
+  // From 30 kn the scale is dark red: white digits on a red plate stay readable
+  const extreme = card.speed >= 30;
+  const plate = extreme ? '<rect x="28" y="96" width="320" height="118" rx="18" fill="#8B0000"/>' : '';
+  const details = [card.steadiness, card.wave].filter(Boolean).join(' · ');
+  // The arrow is drawn: Noto Sans has no arrow glyphs
+  const arrow = card.rise
+    ? `<path d="${card.rise > 0 ? 'M608 0v-22M600 -14l8-8 8 8' : 'M608 -22v22M600 -8l8 8 8-8'}" transform="translate(0 ${card.gust == null ? 138 : 184})" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`
+    : '';
+  const lines = [
+    card.gust != null && [card.t.gustLine(card.gust), 30, 'font-weight="bold"'],
+    card.trend && [card.trend, 28, '', card.rise ? 30 : 0],
+    details && [details.charAt(0).toUpperCase() + details.slice(1), 28, '']
+  ].filter(Boolean).map(([content, size, extra, indent = 0], i) => text(600 + indent, 138 + i * 46, size, content, extra)).join('');
+  // Offshore is words, not a hue: the speed colour must never read as "safe"
+  const warning = card.type === 'offshore'
+    ? '<rect x="600" y="256" width="400" height="54" rx="14" fill="#fff"/>'
+      + '<path d="M632 270 L645 294 L619 294 Z" fill="none" stroke="#8B0000" stroke-width="4" stroke-linejoin="round"/>'
+      + '<path d="M632 279v6M632 289v1" stroke="#8B0000" stroke-width="3" stroke-linecap="round"/>'
+      + text(660, 293, 28, card.t.offshore, 'font-weight="bold" fill="#8B0000"')
+    : '';
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" font-family="Noto Sans, Noto Sans Thai" fill="#fff">
-<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2C5F7E"/><stop offset="1" stop-color="#1A3A52"/></linearGradient></defs>
+<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2C5F7E"/><stop offset="0.5" stop-color="#1E4A66"/><stop offset="1" stop-color="#1A3A52"/></linearGradient></defs>
 <rect width="1200" height="630" fill="url(#bg)"/>
-${text(70, 105, 56, 'Pak Nam Pran', 'font-weight="bold"')}
-${text(1130, 105, 36, `${card.day}, ${card.time}`, 'text-anchor="end" opacity="0.75"')}
-<text x="70" y="345" font-size="220" font-weight="bold">${card.speed}<tspan font-size="64" font-weight="normal" dx="20">${escapeXml(card.t.kn)}</tspan></text>
-<circle cx="940" cy="280" r="130" fill="#fff" fill-opacity="0.1"/>
-<path d="M940 175 L1000 340 L940 305 L880 340 Z" fill="${color}" transform="rotate(${(card.direction + 180) % 360} 940 280)"/>
-${text(940, 465, 48, `${card.cardinal} ${card.direction}°`, 'text-anchor="middle"')}
-${text(70, 440, 48, details)}
-<rect x="70" y="490" width="360" height="76" rx="38" fill="${color}"/>
-${text(250, 541, 42, card.type, 'text-anchor="middle" font-weight="bold" fill="#0f172a"')}
-${text(1130, 590, 30, 'pnp.miko.ru', 'text-anchor="end" opacity="0.6"')}
+${text(40, 62, 38, 'Pak Nam Pran', 'font-weight="bold"')}
+${text(1160, 62, 28, `${card.day} · ${card.time}`, 'text-anchor="end" font-weight="bold"')}
+${plate}
+<text x="40" y="200" font-size="122" font-weight="bold" fill="${extreme ? '#fff' : windColor(card.speed)}">${card.speed}<tspan font-size="42" dx="10" fill="#fff">${escapeXml(card.t.kn)}</tspan></text>
+${speedBar(40, 224, 460, card.speed)}
+${lines}
+${arrow}
+${warning}
+${buildChart(card.summary, { x: 40, y: 340, w: 1120, h: 215, id: 'line' })}
+${text(1160, 620, 20, 'pnp.miko.ru', 'text-anchor="end" fill-opacity="0.6"')}
 </svg>`;
 }
 

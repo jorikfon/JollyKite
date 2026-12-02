@@ -1,27 +1,85 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bangkokDateHour, buildPage, buildSvg, describe, makeId, parseId, shareLine } from '../src/ShareCard.js';
+import { buildChart, collectSummary, windColor } from '../src/WindSummary.js';
 
-const wind = { timestamp: '2026-12-02T07:35:20.500Z', windSpeedKnots: 18.2, windGustKnots: 23.8, windDir: 90 };
+const HOUR = 3600e3;
+const at = iso => Date.parse(iso);
+const NOW = '2026-12-02T07:00:00.000Z'; // 14:00 Bangkok
+const summary = (over = {}) => ({
+  timestamp: NOW, speed: 18.2, gust: 23.8, windDir: 90, trendChange: 3.1, direction: 'stable', wave: 0.52,
+  measured: [{ at: at(NOW) - 2 * HOUR, knots: 10 }, { at: at(NOW) - 5 * 60e3, knots: 17 }],
+  forecast: [19, 20, 18, 16].map((knots, i) => ({ at: at(NOW) + (i + 1) * HOUR, knots })),
+  ...over
+});
+const clean = svg => assert.doesNotMatch(svg, /NaN|undefined|Infinity|null/);
 
 test('share id round-trips and rejects junk', () => {
-  assert.deepEqual(parseId(makeId('ru', wind.timestamp)), { lang: 'ru', seconds: 1796196920 });
+  assert.deepEqual(parseId(makeId('ru', NOW)), { lang: 'ru', seconds: at(NOW) / 1000 });
   assert.equal(parseId('xx-abc'), null);
   assert.equal(parseId('ru-<script>'), null);
-  assert.match(makeId('__proto__', wind.timestamp), /^en-/);
+  assert.match(makeId('__proto__', NOW), /^en-/);
 });
 
 test('line shows wave with tilde in sender language, no forecast word, no kite', () => {
-  const card = describe(wind, 0.52, 'ru');
+  const card = describe(summary(), 'ru');
   assert.equal(shareLine(card, card.t.now), 'Pak Nam Pran сейчас: 18 уз, порывы 24, onshore ✅, волна ~0,5 м');
-  assert.equal(shareLine(describe(wind, null, 'en'), '14:35'), 'Pak Nam Pran 14:35: 18 kn, gusts 24, onshore ✅');
-  assert.match(shareLine(describe({ ...wind, windDir: 270 }, null, 'en'), 'now'), /offshore ⚠️/);
+  assert.equal(shareLine(describe(summary({ wave: null }), 'en'), '14:00'), 'Pak Nam Pran 14:00: 18 kn, gusts 24, onshore ✅');
+  assert.match(shareLine(describe(summary({ windDir: 270 }), 'en'), 'now'), /offshore ⚠️/);
 });
 
-test('image and page use Bangkok time and absolute OG urls', () => {
-  assert.deepEqual(bangkokDateHour(wind.timestamp), { date: '2026-12-02', hour: 14 });
-  const card = describe(wind, 0.5, 'de');
-  assert.match(buildSvg(card), /14:35[\s\S]*Welle ~0,5 m/);
-  assert.match(buildPage(card, { pageUrl: 'https://x/api/s/a', imageUrl: 'https://x/api/s/a/image' }),
+test('card shows trend, steadiness, forecast values; offshore is spelled out', () => {
+  const svg = buildSvg(describe(summary(), 'ru'));
+  for (const part of ['2 декабря · 14:00', 'Порывы до 24 уз', '+3 уз за 30 мин', 'Направление держится · волна ~0,5 м', '>20<', '18:00']) {
+    assert.ok(svg.includes(part), part);
+  }
+  assert.doesNotMatch(svg, /Ветер от берега|JollyKite/);
+  assert.match(buildSvg(describe(summary({ windDir: 270 }), 'ru')), /Ветер от берега/);
+  clean(svg);
+});
+
+test('Thai card avoids sara am: the server renderer misplaces it', () => {
+  for (const direction of ['stable', 'variable', 'changing']) {
+    assert.doesNotMatch(buildSvg(describe(summary({ direction, windDir: 270 }), 'th')), /\u0e33/);
+  }
+});
+
+test('chart survives early morning, evening, gaps and the ends of the scale', () => {
+  const box = { x: 0, y: 0, w: 550, h: 200, id: 'l' };
+  const morning = buildChart(summary({ measured: [], trendChange: null, direction: null }), box);
+  const evening = buildChart(summary({ forecast: [] }), box);
+  const gap = buildChart(summary({
+    measured: [{ at: at(NOW) - 2 * HOUR, knots: 10 }, { at: at(NOW) - 1.9 * HOUR, knots: 11 }, { at: at(NOW) - 5 * 60e3, knots: 17 }]
+  }), box);
+  const extreme = buildChart(summary({ speed: 33, forecast: [{ at: at(NOW) + HOUR, knots: 3 }] }), box);
+  [morning, evening, gap, extreme].forEach(clean);
+  assert.doesNotMatch(evening, /stroke-dasharray="12 12"/);
+  assert.equal(gap.match(/stroke-width="7"/g).length, 2);
+  assert.match(extreme, /stop-color="#FF2D55"/);
+  assert.equal(windColor(18), '#FFD700');
+  clean(buildSvg(describe(summary({ speed: 33, gust: null, wave: null, trendChange: -0.2 }), 'th')));
+});
+
+test('summary takes data as of the measurement and the next four forecast hours', async () => {
+  const asked = [];
+  const result = await collectSummary({
+    dbManager: {
+      getDataInRange: async () => [{ timestamp: new Date(at(NOW) - 3 * HOUR), wind_speed_knots: 8 }, { timestamp: new Date(NOW), wind_speed_knots: 18 }],
+      calculateTrend: async (station, asOf) => (asked.push(asOf.toISOString()), { trend: 'increasing', change: 3, directionTrend: 'stable' })
+    },
+    forecastModelManager: {
+      getBestModel: async () => 'm',
+      getSnapshotForecast: async () => [13, 14, 15, 16, 17, 18, 19].map(hour => ({ hour, speed: 20 }))
+    },
+    forecastCollector: { getWaveHeight: async () => 0.5, calculateCorrectionFactor: () => 0.5 }
+  }, { timestamp: new Date(NOW) }, { windSpeedKnots: 18, windGustKnots: 20, windDir: 90 });
+  assert.deepEqual(asked, [NOW]);
+  assert.deepEqual(result.forecast.map(p => [(p.at - at(NOW)) / HOUR, p.knots]), [[1, 10], [2, 10], [3, 10], [4, 10]]);
+  assert.equal(result.measured.length, 1);
+});
+
+test('page uses Bangkok time and absolute OG urls', () => {
+  assert.deepEqual(bangkokDateHour(NOW), { date: '2026-12-02', hour: 14 });
+  assert.match(buildPage(describe(summary(), 'de'), { pageUrl: 'https://x/api/s/a', imageUrl: 'https://x/api/s/a/image' }),
     /og:image" content="https:\/\/x\/api\/s\/a\/image"/);
 });

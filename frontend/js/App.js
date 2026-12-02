@@ -24,6 +24,7 @@ import NavController from './NavController.js';
 import ForecastLongPage from './ForecastLongPage.js';
 import ForecastAccuracy from './ForecastAccuracy.js';
 import ShareButton from './ShareButton.js';
+import WindOutlook from './WindOutlook.js';
 import InstallBanner from './InstallBanner.js';
 import { rippleManager } from './MaterialRipple.js';
 
@@ -50,6 +51,7 @@ class App {
         this.forecastLongPage = new ForecastLongPage(this.i18nManager);
         this.forecastAccuracy = new ForecastAccuracy(this.i18nManager);
         this.shareButton = new ShareButton(this.i18nManager);
+        this.windOutlook = new WindOutlook(this.i18nManager, this.settingsManager);
         this.installBanner = new InstallBanner(this.i18nManager, this.notificationManager);
 
         this.windArrowController = null; // Будет инициализирован после карты
@@ -148,6 +150,7 @@ class App {
                 // Перерисовать текущие данные о ветре
                 if (this.lastWindData) {
                     this.updateWindDisplay(this.lastWindData);
+                    this.windOutlook.refresh();
                 }
                 // Перерисовать графики
                 await this.loadInitialData();
@@ -231,6 +234,10 @@ class App {
             }
 
             this.shareButton.init();
+            this.windOutlook.init();
+            this.i18nManager.on('localeChange', () => {
+                if (this.lastWindData) this.updateWindDisplay(this.lastWindData);
+            });
             this.installBanner.init();
 
             // Текущий ветер — сразу, не дожидаясь истории и прогноза
@@ -341,11 +348,9 @@ class App {
     connectToWindStream() {
         console.log('🔄 Подключение к потоку real-time обновлений...');
 
-        this.windStreamManager.connect((windData, trend) => {
+        this.windStreamManager.connect((windData) => {
             try {
-                if (this.applyWindData(windData)) {
-                    this.updateWindTrendFromBackend(trend);
-                }
+                this.applyWindData(windData);
             } catch (error) {
                 console.error('Ошибка обработки SSE обновления:', error);
             }
@@ -362,9 +367,7 @@ class App {
         if (!this.windRequest) {
             this.windRequest = this.windDataManager.fetchCurrentWindData()
                 .then(windData => {
-                    if (this.applyWindData(windData)) {
-                        this.updateWindTrend();
-                    }
+                    this.applyWindData(windData);
                     return windData;
                 })
                 .catch(error => {
@@ -381,7 +384,7 @@ class App {
     /**
      * Показать замер из GET или SSE. Замер старше показанного отбрасывается,
      * тот же timestamp только перерисовывается (калибровка), в статистику и историю
-     * попадает лишь новый. Возвращает true только для нового замера (пора обновить тренд).
+     * попадает лишь новый. Возвращает true только для нового замера.
      */
     applyWindData(windData) {
         windData.timestamp = new Date(windData.timestamp);
@@ -404,6 +407,7 @@ class App {
 
         if (isNew) {
             this.shareButton.refresh();
+            this.windOutlook.refresh();
             this.windStatistics.addMeasurement(windData);
             if (this.historyManager.isStorageAvailable()) {
                 this.historyManager.saveWindData(windData);
@@ -412,105 +416,22 @@ class App {
         return isNew;
     }
 
-    /**
-     * Update wind trend with data from SSE (faster than API call)
-     */
-    updateWindTrendFromBackend(trend) {
-        const trendIconElement = document.getElementById('trendIcon');
-        const trendTextElement = document.getElementById('trendText');
-        const trendElement = document.getElementById('windTrend');
-
-        if (trendIconElement && trendTextElement && trend) {
-            // Map backend trend types to i18n keys
-            const trendTextMap = {
-                'stable': 'trends.stable',
-                'increasing_strong': 'trends.strengthening',
-                'increasing': 'trends.slightlyIncreasing',
-                'decreasing_strong': 'trends.weakening',
-                'decreasing': 'trends.slightlyDecreasing'
-            };
-            const trendKey = trendTextMap[trend.trend] || 'trends.stable';
-            const trendText = this.i18nManager.t(trendKey);
-
-            // Иконка тренда
-            trendIconElement.textContent = trend.icon;
-            trendIconElement.style.color = trend.color;
-
-            // Текст с названием, процентами и периодом в одну строку
-            if (trend.percentChange !== undefined && trend.percentChange !== 0) {
-                const percentText = trend.percentChange > 0 ?
-                    `+${Math.abs(trend.percentChange).toFixed(1)}%` :
-                    `-${Math.abs(trend.percentChange).toFixed(1)}%`;
-                const for30min = this.i18nManager.t('trends.for30min');
-                trendTextElement.innerHTML = `<span style="font-weight: 600;">${trendText}</span> ${percentText} <span style="opacity: 0.7;">(${for30min})</span>`;
-                trendTextElement.style.color = trend.color;
-            } else {
-                const accumulatingText = this.i18nManager.t('trends.accumulatingData');
-                trendTextElement.innerHTML = `<span style="opacity: 0.7;">${accumulatingText}</span>`;
-                trendTextElement.style.color = '#808080';
-            }
-
-            // Tooltip с подробной информацией о методе скользящего окна
-            if (trendElement) {
-                if (trend.currentSpeed && trend.previousSpeed) {
-                    const changeText = trend.change > 0 ? `+${trend.change.toFixed(1)}` : trend.change.toFixed(1);
-                    trendElement.title = `${trendText}\n\nМетод скользящего окна:\n• Последние 30 мин: ${trend.currentSpeed.toFixed(1)} узлов\n• Предыдущие 30 мин: ${trend.previousSpeed.toFixed(1)} узлов\n• Изменение: ${changeText} узлов (${trend.percentChange.toFixed(1)}%)\n\nАнализ обновляется каждые 5 минут`;
-                } else {
-                    trendElement.title = 'Накапливаем данные для анализа тренда\n(требуется 60 минут данных с интервалом 5 мин)';
-                }
-            }
-        }
-
-        // Обновление тренда направления
-        this.updateDirectionTrend(trend);
-    }
-
-    updateDirectionTrend(trend) {
-        const dirIconEl = document.getElementById('dirTrendIcon');
-        const dirTextEl = document.getElementById('dirTrendText');
-        const dirTrendEl = document.getElementById('windDirTrend');
-
-        if (!dirIconEl || !dirTextEl || !dirTrendEl) return;
-
-        if (!trend || !trend.directionTrend || trend.directionTrend === 'insufficient_data') {
-            dirTrendEl.style.display = 'none';
-            return;
-        }
-
-        dirTrendEl.style.display = 'flex';
-        dirIconEl.textContent = trend.directionIcon;
-
-        const dirTextMap = {
-            'stable': 'trends.directionStable',
-            'variable': 'trends.directionVariable',
-            'changing': 'trends.directionChanging'
-        };
-        const dirKey = dirTextMap[trend.directionTrend] || 'trends.directionStable';
-        const dirText = this.i18nManager.t(dirKey);
-
-        if (trend.directionSpread > 0) {
-            dirTextEl.innerHTML = `<span style="font-weight: 600;">${dirText}</span> <span style="opacity: 0.7;">(±${trend.directionSpread}°)</span>`;
-        } else {
-            dirTextEl.innerHTML = `<span style="font-weight: 600;">${dirText}</span>`;
-        }
-    }
-
-    async updateWindTrend() {
-        // Fetch trend from backend instead of calculating on frontend
-        const trend = await this.windDataManager.fetchWindTrend();
-        this.updateWindTrendFromBackend(trend);
-    }
-
     updateWindDisplay(windData) {
         // Get current unit setting
         const currentUnit = this.settingsManager.getSetting('windSpeedUnit') || 'knots';
         const unitSymbol = UnitConverter.getUnitSymbol(currentUnit);
 
-        // Обновление скорости ветра
+        // Обновление скорости ветра: цвет шкалы по узлам, с 30 уз белые цифры на тёмно-красном
         const windSpeedElement = document.getElementById('windSpeed');
         if (windSpeedElement) {
-            const speed = UnitConverter.convert(windData.windSpeedKnots, 'knots', currentUnit);
-            windSpeedElement.textContent = speed.toFixed(1);
+            const shown = Math.round(windData.windSpeedKnots);
+            windSpeedElement.textContent = Math.round(UnitConverter.convert(windData.windSpeedKnots, 'knots', currentUnit));
+            windSpeedElement.style.color = shown >= 30 ? '#fff' : WindUtils.getSpeedColor(shown);
+            const plate = document.getElementById('windSpeedPlate');
+            if (plate) {
+                plate.style.background = shown >= 30 ? '#8B0000' : 'transparent';
+                plate.style.padding = shown >= 30 ? '0 14px' : '0';
+            }
         }
 
         // Обновление единиц измерения
@@ -530,13 +451,10 @@ class App {
             this.kiteSizeSlider.updateRecommendations(windData.windSpeedKnots);
         }
 
-        // Обновление рекомендации кайта в блоке ветра
-        this.updateRecommendedKite(windData.windSpeedKnots);
-
         // Обновление индикатора на градиентном баре (позиция всегда в узлах - привязана к цветовым зонам)
         const windSpeedIndicator = document.getElementById('windSpeedIndicator');
         if (windSpeedIndicator) {
-            const maxSpeed = 30;
+            const maxSpeed = 33;
             const speed = Math.min(windData.windSpeedKnots, maxSpeed);
             const percentage = (speed / maxSpeed) * 100;
             windSpeedIndicator.style.left = `${percentage}%`;
@@ -545,146 +463,43 @@ class App {
         // Обновление меток шкалы градиентного бара
         this.updateWindBarLabels(currentUnit);
 
-        // Обновление порывов ветра
-        const windGustElement = document.getElementById('windGust');
-        if (windGustElement) {
-            if (windData.windGustKnots !== null && windData.windGustKnots !== undefined) {
-                const gust = UnitConverter.convert(windData.windGustKnots, 'knots', currentUnit);
-                windGustElement.textContent = gust.toFixed(1);
-            } else {
-                windGustElement.textContent = '--';
-            }
+        // Порывы, время замера, предупреждение offshore; строки статуса очищаются
+        const gustLine = document.getElementById('windGustLine');
+        if (gustLine) {
+            gustLine.textContent = windData.windGustKnots === null || windData.windGustKnots === undefined ? ''
+                : this.i18nManager.t('summary.gusts', {
+                    value: Math.round(UnitConverter.convert(windData.windGustKnots, 'knots', currentUnit)),
+                    unit: this.i18nManager.t(currentUnit === 'ms' ? 'units.msShort' : 'units.knotsShort')
+                });
         }
 
-        // Обновление единицы измерения для порывов
-        const windGustUnitElement = document.getElementById('windGustUnit');
-        if (windGustUnitElement) {
-            windGustUnitElement.textContent = unitSymbol;
+        const windTime = document.getElementById('windTime');
+        if (windTime) {
+            const format = options => new Intl.DateTimeFormat(this.i18nManager.getFullLocale(), { timeZone: 'Asia/Bangkok', ...options })
+                .format(windData.timestamp);
+            windTime.textContent = `${format({ day: 'numeric', month: 'long' })} · ${format({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}`;
         }
 
-        // Обновление максимального порыва сегодня
-        const maxGustElement = document.getElementById('maxGust');
-        if (maxGustElement) {
-            if (windData.maxGustKnots !== null && windData.maxGustKnots !== undefined) {
-                const maxGust = UnitConverter.convert(windData.maxGustKnots, 'knots', currentUnit);
-                maxGustElement.textContent = maxGust.toFixed(1);
-            } else {
-                maxGustElement.textContent = '--';
-            }
-        }
+        const offshore = document.getElementById('windOffshore');
+        if (offshore) offshore.hidden = !windData.safety?.isOffshore;
 
-        // Обновление единицы измерения для максимального порыва
-        const maxGustUnitElement = document.getElementById('maxGustUnit');
-        if (maxGustUnitElement) {
-            maxGustUnitElement.textContent = unitSymbol;
+        for (const id of ['windTitle', 'windSubtitle']) {
+            const status = document.getElementById(id);
+            if (status) status.textContent = '';
         }
-
-        // Обновление направления и описания ветра
-        this.updateWindDescription(windData);
     }
 
     updateWindBarLabels(currentUnit) {
         const labelsContainer = document.getElementById('windBarLabels');
         if (!labelsContainer) return;
 
-        const knotValues = [0, 5, 10, 15, 20, 25, 30];
+        const knotValues = [0, 10, 20, 30];
         const spans = labelsContainer.querySelectorAll('span');
         if (spans.length !== knotValues.length) return;
 
         knotValues.forEach((knots, i) => {
-            const displayValue = UnitConverter.convert(knots, 'knots', currentUnit);
-            const isLast = i === knotValues.length - 1;
-            spans[i].textContent = isLast
-                ? `${Math.round(displayValue)}+`
-                : `${Math.round(displayValue)}`;
+            spans[i].textContent = `${Math.round(UnitConverter.convert(knots, 'knots', currentUnit))}`;
         });
-    }
-
-    updateRecommendedKite(windSpeedKnots) {
-        const el = document.getElementById('recommendedKite');
-        if (!el) return;
-
-        if (!this.kiteSizeSlider || !this.kiteSizeSlider.calculator) {
-            el.textContent = '';
-            return;
-        }
-
-        const riderWeight = this.settingsManager.getSetting('riderWeight') || 75;
-        const boardType = this.settingsManager.getSetting('boardType') || 'twintip';
-        const calcParams = config.kiteSize.calculation[boardType];
-
-        // Проверяем что ветер в допустимом диапазоне
-        if (windSpeedKnots < calcParams.minWind || windSpeedKnots > calcParams.maxWind) {
-            el.textContent = '';
-            return;
-        }
-
-        const calculator = this.kiteSizeSlider.calculator;
-        const optimalSize = calculator.calculateOptimalKiteSize(riderWeight, windSpeedKnots, boardType);
-
-        // Проверяем что оптимальный размер в разумном диапазоне доступных размеров
-        const sizes = calcParams.sizes;
-        const maxSize = Math.max(...sizes);
-        const minSize = Math.min(...sizes);
-        if (optimalSize > maxSize * 1.3 || optimalSize < minSize * 0.7) {
-            el.textContent = '';
-            return;
-        }
-
-        const closestSize = calculator.findClosestKiteSize(optimalSize, boardType);
-        const icon = boardType === 'wingfoil' ? '🪽' : '🪁';
-
-        if (closestSize) {
-            el.innerHTML = `<span style="opacity: 0.5;">|</span> <span style="font-weight: 600;">${icon} ${closestSize}м</span>`;
-        } else {
-            el.textContent = '';
-        }
-    }
-
-    updateWindDescription(windData) {
-        const windDesc = this.getWindDescription(windData.windSpeedKnots, windData.windDir);
-
-        const windIcon = document.getElementById('windIcon');
-        const windTitle = document.getElementById('windTitle');
-        const windSubtitle = document.getElementById('windSubtitle');
-        const windCardinal = document.getElementById('windCardinal');
-
-        if (windIcon) windIcon.textContent = windDesc.icon;
-        if (windTitle) windTitle.textContent = windDesc.title;
-
-        // windSubtitle показывает только статус безопасности и тип ветра (без скорости)
-        if (windSubtitle && windData.safety) {
-            let safetyText = windData.safety.text + ' • ';
-            let textColor = windData.safety.color;
-
-            // Добавляем информацию о типе ветра (offshore/onshore) с переводом
-            if (windData.safety.isOffshore) {
-                safetyText = this.i18nManager.t('info.dangerOffshore');
-                textColor = '#FF4500'; // Красный для offshore - это всегда опасно!
-            } else if (windData.safety.isOnshore) {
-                safetyText += this.i18nManager.t('info.onshore');
-            } else {
-                safetyText += this.i18nManager.t('info.sideshore');
-            }
-
-            windSubtitle.textContent = safetyText;
-            windSubtitle.style.color = textColor;
-            windSubtitle.style.fontWeight = '600';
-        }
-
-        // Обновление направления ветра (румб)
-        if (windCardinal) {
-            windCardinal.textContent = this.degreesToCardinal(windData.windDir);
-        }
-
-    }
-
-    degreesToCardinal(degrees) {
-        return WindUtils.degreesToCardinal(degrees);
-    }
-
-    getWindDescription(speedKnots, degrees) {
-        return WindUtils.getWindDescription(speedKnots, degrees);
     }
 
     async updateForecast() {
@@ -747,11 +562,9 @@ class App {
     showWindError(message) {
         const windTitle = document.getElementById('windTitle');
         const windSubtitle = document.getElementById('windSubtitle');
-        const windIcon = document.getElementById('windIcon');
 
-        if (windTitle) windTitle.textContent = this.i18nManager.t('app.error');
+        if (windTitle) windTitle.textContent = `⚠️ ${this.i18nManager.t('app.error')}`;
         if (windSubtitle) windSubtitle.textContent = message;
-        if (windIcon) windIcon.textContent = '⚠️';
     }
 
     /**

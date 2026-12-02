@@ -150,7 +150,7 @@ function createBrowser() {
     const stubs = {
         'i18n/I18nManager.js': { default: stub(() => ({
             loadTranslations: async () => {}, detectBrowserLanguage: () => 'ru', setLocale: noop,
-            translatePage: noop, t: (key) => key, getFullLocale: () => 'ru-RU',
+            translatePage: noop, on: noop, t: (key) => key, getFullLocale: () => 'ru-RU',
         })) },
         'settings/MenuController.js': { default: stub(() => ({ init: () => true, open: noop })) },
         'MapController.js': { default: stub(() => ({ initMap: noop, destroy: noop })) },
@@ -173,6 +173,7 @@ function createBrowser() {
         'ForecastAccuracy.js': { default: stub(() => ({ init: () => true, display: async () => {} })) },
         'ShareButton.js': { default: stub(() => ({ init: noop, refresh: noop })) },
         'InstallBanner.js': { default: stub(() => ({ init: noop })) },
+        'WindOutlook.js': { default: stub(() => ({ init: noop, refresh: noop })) },
         'MaterialRipple.js': { rippleManager: { init: noop } },
     };
 
@@ -232,7 +233,7 @@ const setHidden = (env, hidden) => {
 test('init renders the current wind from GET /api/wind/current', async (t) => {
     const { env } = await startApp(t);
     assert.equal(await env.ready, true);
-    assert.equal(text(env, 'windSpeed'), '12.4');
+    assert.equal(text(env, 'windSpeed'), 12);
 });
 
 test('SSE and the first wind GET do not wait for history and forecast', async (t) => {
@@ -245,7 +246,7 @@ test('SSE and the first wind GET do not wait for history and forecast', async (t
     });
     assert.equal(openStreams(env).length, 1);
     assert.equal(gets(env), 1);
-    assert.equal(text(env, 'windSpeed'), '12.4');
+    assert.equal(text(env, 'windSpeed'), 12);
 });
 
 test('polls GET every 30 s while visible on home during working hours', async (t) => {
@@ -312,7 +313,7 @@ test('a late GET with older data does not overwrite a newer SSE reading', async 
     respond(reading('10:00:05', { windSpeedKnots: 9 }));
     await flush();
 
-    assert.equal(text(env, 'windSpeed'), '18.0');
+    assert.equal(text(env, 'windSpeed'), 18);
     assert.equal(app.windStatistics.getMeasurementCount(), 2); // 09:59:40 and 10:00:25
     assert.equal(app.getWindHistory().length, 2);
 });
@@ -322,7 +323,7 @@ test('an SSE message older than the shown reading is ignored', async (t) => {
     openStreams(env)[0].send(reading('09:59:20', { windSpeedKnots: 7 }));
     await flush();
 
-    assert.equal(text(env, 'windSpeed'), '14.0');
+    assert.equal(text(env, 'windSpeed'), 14);
     assert.equal(app.windStatistics.getMeasurementCount(), 1);
 });
 
@@ -331,11 +332,11 @@ test('the same reading from GET and SSE is recorded once, a recalibrated copy is
     assert.equal(app.windStatistics.getMeasurementCount(), 1);
     assert.equal(app.getWindHistory().length, 1);
 
-    env.server.current = reading('09:59:40', { windDir: 120 }); // direction offset changed on the server
+    env.server.current = reading('09:59:40', { windDir: 270 }); // direction offset changed on the server
     env.window.dispatchEvent(new Event('riderSettingsChanged'));
     await flush();
 
-    assert.equal(text(env, 'windCardinal'), 'wind.directions.SE');
+    assert.equal(env.document.getElementById('windOffshore').hidden, false); // 270° is offshore
     assert.equal(app.windStatistics.getMeasurementCount(), 1);
     assert.equal(app.getWindHistory().length, 1);
 });
@@ -349,7 +350,7 @@ test('concurrent wind updates share one pending GET', async (t) => {
 
     respond(reading('10:00:10', { windSpeedKnots: 16 }));
     await Promise.all([first, second]);
-    assert.equal(text(env, 'windSpeed'), '16.0');
+    assert.equal(text(env, 'windSpeed'), 16);
 
     const third = app.updateWindData(); // a settled request is not reused
     assert.equal(gets(env), 3);
@@ -360,7 +361,7 @@ test('a hung GET times out so the user sees an error and the next poll sends a f
     const { env, advance } = await startApp(t, { before: (env) => env.server.hung.add('/api/wind/current') });
     assert.equal(gets(env), 1);
     await advance(POLL_MS);
-    assert.equal(text(env, 'windTitle'), 'app.error');
+    assert.equal(text(env, 'windTitle'), '⚠️ app.error');
     assert.equal(gets(env), 2);
 });
 
@@ -368,8 +369,8 @@ test('a failed poll keeps the last reading on screen instead of an error', async
     const { env, advance } = await startApp(t);
     env.server.hung.add('/api/wind/current');
     await advance(POLL_MS + 10_000); // poll GET hangs, then times out
-    assert.notEqual(text(env, 'windTitle'), 'app.error');
-    assert.equal(text(env, 'windSpeed'), '12.4');
+    assert.equal(text(env, 'windTitle'), '');
+    assert.equal(text(env, 'windSpeed'), 12);
 });
 
 test('destroy stops timers, SSE and the wind listeners', async (t) => {

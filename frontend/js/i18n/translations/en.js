@@ -2,6 +2,16 @@
  * English translations for JollyKite
  */
 export default {
+  summary: {
+    gusts: 'Gusts up to {value} {unit}',
+    change: '{value} {unit} in 30 min',
+    flat: 'No change in 30 min',
+    stable: 'Direction steady',
+    variable: 'Direction variable',
+    changing: 'Direction shifting',
+    wave: 'wave ~{value} m',
+    offshore: 'Offshore wind',
+  },
   share: {
     button: 'Share the wind',
     copied: 'Link copied',

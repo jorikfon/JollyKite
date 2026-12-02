@@ -2,6 +2,16 @@
  * การแปลภาษาไทยสำหรับ JollyKite
  */
 export default {
+  summary: {
+    gusts: 'กระโชกถึง {value} {unit}',
+    change: '{value} {unit} ใน 30 นาที',
+    flat: 'คงที่ใน 30 นาที',
+    stable: 'ทิศลมนิ่ง',
+    variable: 'ทิศลมแปรปรวน',
+    changing: 'ทิศลมเปลี่ยน',
+    wave: 'คลื่น ~{value} ม.',
+    offshore: 'ลมพัดออกจากฝั่ง',
+  },
   share: {
     button: 'แชร์สภาพลม',
     copied: 'คัดลอกลิงก์แล้ว',

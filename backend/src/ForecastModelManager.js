@@ -89,6 +89,21 @@ export class ForecastModelManager {
   }
 
   /**
+   * One model's forecast for a date as it was known at `asOf`: [{ hour, speed }] (raw, knots).
+   */
+  async getSnapshotForecast(modelId, date, asOf) {
+    const { rows } = await this.pool.query(
+      `SELECT target_hour, speed FROM forecast_snapshots
+       WHERE model_id = $1 AND target_date = $2 AND snapshot_time = (
+         SELECT MAX(snapshot_time) FROM forecast_snapshots
+         WHERE model_id = $1 AND target_date = $2 AND snapshot_time <= $3)
+       ORDER BY target_hour`,
+      [modelId, date, asOf]
+    );
+    return rows.map(r => ({ hour: r.target_hour, speed: Number(r.speed) }));
+  }
+
+  /**
    * Save forecast snapshots for all models (called every 3 hours by cron)
    */
   async saveForcastSnapshots() {

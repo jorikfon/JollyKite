@@ -1,0 +1,61 @@
+import config from './config.js';
+import UnitConverter from './utils/UnitConverter.js';
+
+/**
+ * Trend, direction, wave and the "2 h measured + 4 h forecast" chart of the top block.
+ * The server builds the chart: the share card shows the very same one.
+ */
+class WindOutlook {
+    constructor(i18n, settings) {
+        this.i18n = i18n;
+        this.settings = settings;
+        this.data = null;
+        this.request = 0;
+    }
+
+    init() {
+        this.i18n.on('localeChange', () => this.render());
+    }
+
+    unit() {
+        return this.settings.getSetting('windSpeedUnit') || 'knots';
+    }
+
+    async refresh() {
+        const request = ++this.request;
+        try {
+            const response = await fetch(`${config.api.backend}/wind/summary?unit=${this.unit()}`);
+            const data = await response.json();
+            if (request !== this.request || !data.chart) return;
+            this.data = data;
+            this.render();
+        } catch (error) {
+            // the previous outlook stays on screen
+            console.warn('Wind outlook unavailable:', error.message);
+        }
+    }
+
+    render() {
+        const change = document.getElementById('windChangeLine');
+        const detail = document.getElementById('windDetailLine');
+        const chart = document.getElementById('windChart');
+        if (!this.data || !change || !detail || !chart) return;
+        const { trendChange, direction, wave } = this.data;
+        const unit = this.unit();
+
+        const delta = trendChange == null ? null : Math.round(UnitConverter.convert(trendChange, 'knots', unit));
+        change.textContent = delta === null ? ''
+            : delta === 0 ? this.i18n.t('summary.flat')
+            : `${delta > 0 ? '↑ +' : '↓ −'}${this.i18n.t('summary.change', { value: Math.abs(delta), unit: this.i18n.t(unit === 'ms' ? 'units.msShort' : 'units.knotsShort') })}`;
+
+        const waveText = wave == null ? null : this.i18n.t('summary.wave', {
+            value: wave.toLocaleString(this.i18n.getFullLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+        });
+        const line = [direction && this.i18n.t(`summary.${direction}`), waveText].filter(Boolean).join(' · ');
+        detail.textContent = line.charAt(0).toUpperCase() + line.slice(1);
+
+        chart.innerHTML = this.data.chart;
+    }
+}
+
+export default WindOutlook;

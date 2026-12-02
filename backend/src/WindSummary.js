@@ -1,0 +1,122 @@
+// "Now + next hours" summary of one measurement, shared by the share card and the home screen:
+// both show the same numbers and the very same chart.
+
+const HOUR = 60 * 60 * 1000;
+
+// Same steps as getWindColor() of the PWA charts: [from knots, colour]
+export const SCALE = [
+  [0, '#87CEEB'], [5, '#00CED1'], [10, '#00FF00'], [15, '#FFD700'],
+  [20, '#FFA500'], [25, '#FF4500'], [30, '#8B0000']
+];
+export const windColor = knots => (SCALE.findLast(([from]) => knots >= from) ?? SCALE[0])[1];
+// Dark red is invisible on navy: thin lines and small digits use a bright red from 30 kn
+const inkColor = color => (color === '#8B0000' ? '#FF2D55' : color);
+
+const bangkok = ms => new Date(ms + 7 * HOUR).toISOString();
+const clock = ms => bangkok(ms).slice(11, 16);
+
+/**
+ * Data as known at the time of `row`, so a link opened later shows the same card.
+ * `wind` is the formatted (calibrated) row.
+ */
+export async function collectSummary({ dbManager, forecastModelManager, forecastCollector }, row, wind) {
+  const at = new Date(row.timestamp).getTime();
+  const date = bangkok(at).slice(0, 10);
+  const hour = Number(bangkok(at).slice(11, 13));
+
+  const [today, trend, wave, forecast] = await Promise.all([
+    dbManager.getDataInRange('pak_nam_pran', `${date}T00:00:00+07:00`, new Date(at + 1).toISOString()),
+    dbManager.calculateTrend('pak_nam_pran', new Date(at)),
+    // Outside the 6:00-19:00 working window no wave is shown
+    hour >= 6 && hour < 19 && forecastCollector ? forecastCollector.getWaveHeight(date, hour) : null,
+    forecastModelManager
+      ? forecastModelManager.getBestModel()
+        .then(model => forecastModelManager.getSnapshotForecast(model, date, new Date(at)))
+      : []
+  ]);
+
+  // The same intraday correction as the "today" timeline (/wind/today/full)
+  const factor = forecast.length && forecastCollector
+    ? forecastCollector.calculateCorrectionFactor(
+      today.map(r => ({ time: new Date(r.timestamp).toISOString(), avg_speed: Number(r.wind_speed_knots) })),
+      forecast.map(f => ({ date: `${date}T${String(f.hour).padStart(2, '0')}:00:00+07:00`, speed: f.speed })))
+    : 1;
+
+  return {
+    timestamp: new Date(at).toISOString(),
+    speed: wind.windSpeedKnots,
+    gust: wind.windGustKnots,
+    windDir: wind.windDir,
+    trendChange: trend.trend === 'insufficient_data' ? null : trend.change,
+    direction: ['stable', 'variable', 'changing'].includes(trend.directionTrend) ? trend.directionTrend : null,
+    wave,
+    measured: today
+      .map(r => ({ at: new Date(r.timestamp).getTime(), knots: Number(r.wind_speed_knots) }))
+      .filter(p => p.at >= at - 2 * HOUR),
+    forecast: forecast
+      .map(f => ({ at: Date.parse(`${date}T00:00:00+07:00`) + f.hour * HOUR, knots: f.speed * factor }))
+      // closer than 20 minutes the point would sit on top of the current one
+      .filter(p => p.at > at + HOUR / 3)
+      .slice(0, 4)
+  };
+}
+
+/** SVG fragment: last 2 hours measured (solid), next hours forecast (dashed, with values). No words. */
+export function buildChart(summary, { x, y, w, h, id, factor = 1 }) {
+  const now = Date.parse(summary.timestamp);
+  const start = now - 2 * HOUR;
+  const end = summary.forecast.at(-1)?.at ?? now;
+  const current = { at: now, knots: summary.speed };
+  const measured = [...summary.measured.filter(p => p.at < now), current];
+  const values = [...measured, ...summary.forecast].map(p => p.knots);
+  const low = Math.max(0, Math.floor((Math.min(...values) - 2) / 5) * 5);
+  const high = Math.max(low + 10, Math.ceil((Math.max(...values) + 3) / 5) * 5);
+
+  const px = at => +(x + w * (at - start) / (end - start)).toFixed(1);
+  const py = knots => +(y + h - h * (knots - low) / (high - low)).toFixed(1);
+  const offset = knots => Math.min(Math.max((knots - low) / (high - low), 0), 1).toFixed(3);
+  const text = (tx, ty, size, content, extra) =>
+    `<text x="${tx}" y="${ty}" font-size="${size}" ${extra}>${content}</text>`;
+
+  // Line colour follows its height, i.e. the speed
+  const stops = SCALE.map(([from, color], i) => {
+    const to = SCALE[i + 1]?.[0] ?? from + 10;
+    return `<stop offset="${offset(from + 1)}" stop-color="${inkColor(color)}"/><stop offset="${offset(to - 1)}" stop-color="${inkColor(color)}"/>`;
+  }).join('');
+  let svg = `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" y1="${y + h}" x2="0" y2="${y}">${stops}</linearGradient>`;
+
+  for (let knots = low + 5; knots < high; knots += 5) {
+    svg += `<line x1="${x}" y1="${py(knots)}" x2="${x + w}" y2="${py(knots)}" stroke="#fff" stroke-opacity="0.12"/>`;
+  }
+  svg += `<line x1="${px(now)}" y1="${y}" x2="${px(now)}" y2="${y + h}" stroke="#fff" stroke-opacity="0.4" stroke-dasharray="4 5"/>`;
+
+  // A station gap over 20 minutes breaks the line instead of inventing data
+  const segments = [];
+  measured.forEach((p, i) => {
+    if (i === 0 || p.at - measured[i - 1].at > HOUR / 3) segments.push([]);
+    segments.at(-1).push(`${px(p.at)},${py(p.knots)}`);
+  });
+  const line = (points, extra) =>
+    `<polyline points="${points.join(' ')}" fill="none" stroke="url(#${id})" stroke-linejoin="round" stroke-linecap="round" ${extra}/>`;
+  svg += segments.map(points => line(points, 'stroke-width="7"')).join('');
+
+  if (summary.forecast.length) {
+    svg += line([current, ...summary.forecast].map(p => `${px(p.at)},${py(p.knots)}`), 'stroke-width="5" stroke-dasharray="12 12"');
+  }
+  summary.forecast.forEach((p, i) => {
+    const anchor = i === summary.forecast.length - 1 ? 'end' : 'middle';
+    const color = inkColor(windColor(p.knots));
+    svg += `<circle cx="${px(p.at)}" cy="${py(p.knots)}" r="7" fill="${color}"/>`
+      + text(px(p.at), py(p.knots) - 18, 32, Math.round(p.knots * factor), `text-anchor="${anchor}" font-weight="bold" fill="${color}"`)
+      + text(px(p.at), y + h + 36, 22, clock(p.at), `text-anchor="${anchor}" fill="#fff" fill-opacity="0.75"`);
+  });
+  svg += `<circle cx="${px(now)}" cy="${py(summary.speed)}" r="11" fill="${windColor(summary.speed)}" stroke="#fff" stroke-width="3"/>`;
+
+  svg += text(x, y + h + 36, 22, clock(start), 'fill="#fff" fill-opacity="0.75"');
+  // The measurement time is in the header too, so drop it when the first forecast label is too close
+  if (!summary.forecast.length || px(summary.forecast[0].at) - px(now) >= 70) {
+    svg += text(px(now), y + h + 36, 22, clock(now),
+      `text-anchor="${summary.forecast.length ? 'middle' : 'end'}" font-weight="bold" fill="#fff"`);
+  }
+  return svg;
+}

@@ -169,14 +169,15 @@ export class DatabaseManager {
   /**
    * Последний отсчёт каждого пятиминутного интервала для проверки устойчивости.
    */
-  async getLastMeasurements(count = 4, stationId = 'pak_nam_pran') {
+  async getLastMeasurements(count = 4, stationId = 'pak_nam_pran', asOf = null) {
     const { rows } = await this.pool.query(
       `SELECT DISTINCT ON (FLOOR(EXTRACT(EPOCH FROM timestamp) / 300)) *
        FROM wind_data
-       WHERE station_id = $1 AND timestamp >= NOW() - ($2 * INTERVAL '5 minutes')
+       WHERE station_id = $1 AND timestamp >= COALESCE($3::timestamptz, NOW()) - ($2 * INTERVAL '5 minutes')
+         AND ($3::timestamptz IS NULL OR timestamp <= $3::timestamptz)
        ORDER BY FLOOR(EXTRACT(EPOCH FROM timestamp) / 300) DESC, timestamp DESC
        LIMIT $2`,
-      [stationId, count]
+      [stationId, count, asOf]
     );
     // Return in chronological order (oldest first)
     return rows.reverse();
@@ -273,10 +274,10 @@ export class DatabaseManager {
    * Calculate wind trend (increasing/decreasing)
    * Сравнивает последние 30 минут с предыдущими 30, независимо от частоты сбора.
    */
-  async calculateTrend(stationId = 'pak_nam_pran') {
+  async calculateTrend(stationId = 'pak_nam_pran', asOf = null) {
     // Один отсчёт на интервал: активные посетители не увеличивают вес последних минут.
-    const measurements = await this.getLastMeasurements(12, stationId);
-    const cutoff = Date.now() - 30 * 60 * 1000;
+    const measurements = await this.getLastMeasurements(12, stationId, asOf);
+    const cutoff = (asOf?.getTime() ?? Date.now()) - 30 * 60 * 1000;
     const current = measurements.filter(m => new Date(m.timestamp).getTime() > cutoff);
     const previous = measurements.filter(m => new Date(m.timestamp).getTime() <= cutoff);
     const currentCount = current.length;
@@ -296,7 +297,7 @@ export class DatabaseManager {
         color: '#808080',
         change: 0,
         percentChange: 0,
-        ...(await this.calculateDirectionStability(stationId))
+        ...(await this.calculateDirectionStability(stationId, asOf))
       };
     }
 
@@ -308,7 +309,7 @@ export class DatabaseManager {
         color: '#808080',
         change: 0,
         percentChange: 0,
-        ...(await this.calculateDirectionStability(stationId))
+        ...(await this.calculateDirectionStability(stationId, asOf))
       };
     }
 
@@ -348,7 +349,7 @@ export class DatabaseManager {
       }
     }
 
-    const directionData = await this.calculateDirectionStability(stationId);
+    const directionData = await this.calculateDirectionStability(stationId, asOf);
 
     return {
       trend,
@@ -367,8 +368,8 @@ export class DatabaseManager {
    * Calculate wind direction stability using circular standard deviation
    * Использует отсчёты из последних 30 минут, по одному на пяти­минутный интервал.
    */
-  async calculateDirectionStability(stationId = 'pak_nam_pran') {
-    const rows = (await this.getLastMeasurements(6, stationId))
+  async calculateDirectionStability(stationId = 'pak_nam_pran', asOf = null) {
+    const rows = (await this.getLastMeasurements(6, stationId, asOf))
       .filter(m => m.wind_direction !== null);
 
     if (rows.length < 3) {

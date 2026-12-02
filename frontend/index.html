@@ -250,76 +250,44 @@
                 </div>
             </div>
 
-            <!-- Упрощённый блок информации о ветре с градиентным баром -->
-            <div id="currentWindSection" style="background: rgba(255,255,255,0.15); backdrop-filter: blur(10px); border-radius: 20px; padding: 20px; margin-bottom: 15px; border: 1px solid rgba(255,255,255,0.2);">
-                <!-- Основная скорость и направление -->
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
-                    <div style="text-align: center; flex: 1;">
-                        <div style="font-size: 3rem; font-weight: 700; color: #fff; line-height: 1;" id="windSpeed">--</div>
-                        <div style="font-size: 0.9rem; color: rgba(255,255,255,0.8); margin-top: 5px;" id="windSpeedUnit">kn</div>
-                    </div>
-                    <div style="text-align: center; flex: 1;">
-                        <div style="font-size: 3rem; font-weight: 700; color: #fff;" id="windCardinal">N</div>
-                        <div style="font-size: 0.9rem; color: rgba(255,255,255,0.8); margin-top: 5px;" data-i18n="info.direction">direction</div>
-                    </div>
+            <!-- Верхний блок: замер сейчас + 2 ч замеров и 4 ч прогноза (та же компоновка, что на карточке «Поделиться») -->
+            <div id="currentWindSection" style="background: linear-gradient(180deg, #2C5F7E 0%, #1E4A66 50%, #1A3A52 100%); border-radius: 20px; padding: 20px; margin-bottom: 15px; border: 1px solid rgba(255,255,255,0.2); color: #fff;">
+                <div id="windTime" style="text-align: right; font-weight: 700;"></div>
+
+                <div style="margin: 4px 0 14px;">
+                    <span id="windSpeedPlate" style="display: inline-block; border-radius: 16px; line-height: 1;">
+                        <span id="windSpeed" style="font-size: 6rem; font-weight: 700;">--</span>
+                        <span id="windSpeedUnit" style="font-size: 1.8rem; font-weight: 700; color: #fff;">kn</span>
+                    </span>
                 </div>
 
-                <!-- Градиентный бар силы ветра -->
-                <div style="margin: 20px 0;">
-                    <div style="position: relative; height: 40px; background: linear-gradient(to right, #87CEEB 0%, #87CEEB 30%, #00FF00 37%, #00FF00 57%, #FFD700 70%, #FFA500 82%, #FF4500 92%, #8B0000 100%); border-radius: 20px; box-shadow: 0 4px 15px rgba(0,0,0,0.3);">
-                        <!-- Индикатор текущей скорости -->
-                        <div id="windSpeedIndicator" style="position: absolute; top: -5px; bottom: -5px; width: 4px; background: #fff; border-radius: 2px; box-shadow: 0 0 10px rgba(255,255,255,0.8), 0 0 20px rgba(255,255,255,0.5); left: 0%; transition: left 0.5s ease-out;"></div>
-                    </div>
-                    <!-- Метки на баре: абсолютное позиционирование — центры меток совпадают
-                         с теми же процентами по шкале, что и индикатор (knots / 30 × 100%). -->
-                    <div id="windBarLabels" style="position: relative; height: 16px; margin-top: 8px; font-size: 0.7rem; color: rgba(255,255,255,0.7);">
-                        <span style="position: absolute; left: 0%; transform: translateX(-50%);">0</span>
-                        <span style="position: absolute; left: 16.67%; transform: translateX(-50%);">5</span>
-                        <span style="position: absolute; left: 33.33%; transform: translateX(-50%);">10</span>
-                        <span style="position: absolute; left: 50%; transform: translateX(-50%);">15</span>
-                        <span style="position: absolute; left: 66.67%; transform: translateX(-50%);">20</span>
-                        <span style="position: absolute; left: 83.33%; transform: translateX(-50%);">25</span>
-                        <span style="position: absolute; left: 100%; transform: translateX(-50%);">30+</span>
-                    </div>
+                <!-- Шкала силы ветра, 0…33 уз -->
+                <div aria-hidden="true" style="position: relative; height: 18px; border-radius: 9px; background: linear-gradient(to right, #87CEEB 3.0%, #87CEEB 12.1%, #00CED1 18.2%, #00CED1 27.3%, #00FF00 33.3%, #00FF00 42.4%, #FFD700 48.5%, #FFD700 57.6%, #FFA500 63.6%, #FFA500 72.7%, #FF4500 78.8%, #FF4500 87.9%, #8B0000 93.9%, #8B0000 97.0%);">
+                    <div id="windSpeedIndicator" style="position: absolute; top: -6px; bottom: -6px; width: 6px; margin-left: -3px; background: #fff; border: 1px solid #1A3A52; border-radius: 3px; left: 0%; transition: left 0.5s ease-out;"></div>
+                </div>
+                <div id="windBarLabels" aria-hidden="true" style="position: relative; height: 16px; margin-top: 8px; font-size: 0.75rem; color: rgba(255,255,255,0.75);">
+                        <span style="position: absolute; left: 0%;">0</span>
+                        <span style="position: absolute; left: 30.30%; transform: translateX(-50%);">10</span>
+                        <span style="position: absolute; left: 60.61%; transform: translateX(-50%);">20</span>
+                        <span style="position: absolute; left: 90.91%; transform: translateX(-50%);">30</span>
                 </div>
 
-                <!-- Компактная информация -->
-                <div style="display: flex; gap: 15px; justify-content: space-around; margin-top: 20px; font-size: 0.85rem; color: rgba(255,255,255,0.9);">
-                    <div style="text-align: center;">
-                        <div style="opacity: 0.7;" data-i18n="info.gust">Gusts</div>
-                        <div style="font-weight: 600; font-size: 1.1rem;">
-                            <span id="windGust">--</span> <span style="font-size: 0.8rem; opacity: 0.8;" id="windGustUnit">kn</span>
-                        </div>
-                    </div>
-                    <div style="text-align: center;">
-                        <div style="opacity: 0.7;" data-i18n="info.maxGust">Max today</div>
-                        <div style="font-weight: 600; font-size: 1.1rem;">
-                            <span id="maxGust">--</span> <span style="font-size: 0.8rem; opacity: 0.8;" id="maxGustUnit">kn</span>
-                        </div>
-                    </div>
+                <!-- Offshore всегда словами: цвет скорости не должен читаться как «безопасно» -->
+                <div id="windOffshore" hidden style="margin-top: 14px;">
+                    <span style="display: inline-block; background: #fff; color: #8B0000; font-weight: 700; border-radius: 10px; padding: 6px 14px;">⚠ <span data-i18n="summary.offshore">Offshore wind</span></span>
                 </div>
 
-                <!-- Информация о ветре -->
-                <div style="margin-top: 20px; padding: 15px 20px; background: rgba(0,0,0,0.2); border-radius: 12px;">
-                    <div style="display: flex; align-items: center; gap: 15px;">
-                        <div id="windIcon" style="font-size: 2.5rem; line-height: 1;">🍃</div>
-                        <div style="flex: 1; text-align: left;">
-                            <div id="windTitle" style="font-size: 1.1rem; font-weight: 600; color: #fff; margin-bottom: 3px;" data-i18n="trends.loading">Loading data...</div>
-                            <div id="windSubtitle" style="font-size: 0.85rem; margin-top: 2px;">Please wait</div>
-                            <!-- Тренд ветра + рекомендация кайта -->
-                            <div id="windTrend" style="margin-top: 8px; display: flex; align-items: center; gap: 8px;">
-                                <div id="trendIcon" style="font-size: 1.3em;">⏳</div>
-                                <div id="trendText" style="font-size: 0.8rem; line-height: 1.3;">--</div>
-                                <span id="recommendedKite" style="font-size: 0.8rem; line-height: 1.3;"></span>
-                            </div>
-                            <!-- Тренд направления -->
-                            <div id="windDirTrend" style="margin-top: 4px; display: flex; align-items: center; gap: 8px;">
-                                <div id="dirTrendIcon" style="font-size: 1.3em;"></div>
-                                <div id="dirTrendText" style="font-size: 0.8rem; line-height: 1.3;"></div>
-                            </div>
-                        </div>
-                    </div>
+                <div style="margin-top: 14px; font-size: 1.1rem; line-height: 1.7;">
+                    <div id="windGustLine" style="font-weight: 700; font-size: 1.25rem;"></div>
+                    <div id="windChangeLine"></div>
+                    <div id="windDetailLine"></div>
                 </div>
+
+                <div id="windChart" style="margin-top: 8px;"></div>
+
+                <!-- Загрузка и ошибки -->
+                <div id="windTitle" style="font-weight: 600; text-align: center;">…</div>
+                <div id="windSubtitle" style="font-size: 0.85rem; text-align: center;"></div>
 
                 <!-- Поделиться текущим ветром (показывается, когда готов текст и ссылка) -->
                 <button type="button" id="shareButton" data-i18n="share.button" hidden

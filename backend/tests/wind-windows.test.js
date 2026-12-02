@@ -65,3 +65,12 @@ test('частые отсчёты не скрывают изменение на�
   assert.equal(stability.directionTrend, 'changing');
   assert.ok(stability.directionSpread >= 30);
 });
+
+test('выборка «на момент измерения» не видит более поздних отсчётов', { skip: !connectionString }, async t => {
+  const db = await database(t);
+  const asOf = new Date(Date.now() - 31 * 60000);
+  const measurements = await db.getLastMeasurements(3, 'pak_nam_pran', asOf);
+  assert.equal(measurements.length, 3);
+  assert.ok(measurements.every(m => m.timestamp <= asOf && m.wind_speed_knots === 10));
+  assert.equal((await db.calculateDirectionStability('pak_nam_pran', asOf)).directionTrend, 'stable');
+});

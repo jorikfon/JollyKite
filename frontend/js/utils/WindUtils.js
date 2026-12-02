@@ -262,6 +262,17 @@ class WindUtils {
 
         return trends[trend] || trends.insufficient_data;
     }
+
+    /** Цвет по силе ветра: те же ступени, что на графиках и карточке «Поделиться» */
+    static getSpeedColor(knots) {
+        if (knots < 5) return '#87CEEB';
+        if (knots < 10) return '#00CED1';
+        if (knots < 15) return '#00FF00';
+        if (knots < 20) return '#FFD700';
+        if (knots < 25) return '#FFA500';
+        if (knots < 30) return '#FF4500';
+        return '#8B0000';
+    }
 }
 
 export default WindUtils;
