@@ -69,6 +69,7 @@ test('частые отсчёты не скрывают изменение на�
 
 test('выборка «на момент измерения» не видит более поздних отсчётов', { skip: !connectionString }, async t => {
   const db = await database(t);
+  assert.equal((await db.getLatestData('pak_nam_pran', 5000)).wind_speed_knots, 20);
   const asOf = new Date(Date.now() - 31 * 60000);
   const measurements = await db.getLastMeasurements(3, 'pak_nam_pran', asOf);
   assert.equal(measurements.length, 3);

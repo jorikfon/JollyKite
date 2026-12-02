@@ -1,4 +1,7 @@
 import config from './config.js';
+import LocalStorageManager from './settings/LocalStorageManager.js';
+
+const PENDING_REGISTRATION = 'jk_push_registration_pending';
 
 /**
  * NotificationManager - manages push notification subscriptions
@@ -9,6 +12,7 @@ class NotificationManager {
         this.apiBaseUrl = config.api.backend;
         this.isSupported = 'serviceWorker' in navigator && 'PushManager' in window;
         this.subscription = null;
+        this.registrationPending = LocalStorageManager.get(PENDING_REGISTRATION, false) === true;
     }
 
     /**
@@ -53,6 +57,7 @@ class NotificationManager {
             const registration = await navigator.serviceWorker.ready;
 
             const existing = await registration.pushManager.getSubscription();
+            if (!existing) this.setRegistrationPending(true);
             const subscription = existing ?? await registration.pushManager.subscribe({
                 userVisibleOnly: true,
                 applicationServerKey: this.urlBase64ToUint8Array(
@@ -79,12 +84,18 @@ class NotificationManager {
             }
 
             this.subscription = subscription;
+            this.setRegistrationPending(false);
             console.log('✓ Successfully subscribed to push notifications');
             return true;
         } catch (error) {
             console.error('Error subscribing to push notifications:', error);
             throw error;
         }
+    }
+
+    setRegistrationPending(pending) {
+        this.registrationPending = pending;
+        LocalStorageManager.set(PENDING_REGISTRATION, pending);
     }
 
     /**
@@ -117,6 +128,7 @@ class NotificationManager {
             });
 
             this.subscription = null;
+            this.setRegistrationPending(false);
             console.log('✓ Successfully unsubscribed from push notifications');
             return true;
         } catch (error) {
@@ -133,7 +145,8 @@ class NotificationManager {
             const registration = await navigator.serviceWorker.ready;
             const subscription = await registration.pushManager.getSubscription();
             this.subscription = subscription;
-            return subscription !== null;
+            const pending = LocalStorageManager.get(PENDING_REGISTRATION, this.registrationPending);
+            return subscription !== null && pending !== true;
         } catch (error) {
             console.error('Error checking subscription status:', error);
             return false;

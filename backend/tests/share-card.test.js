@@ -158,7 +158,13 @@ test('a stalled latest-reading lookup admits at most 128 waiting requests', asyn
   const reading = Promise.withResolvers();
   const router = Object.create(ApiRouter.prototype);
   router.router = { get: (path, handler) => handlers.set(path, handler), post() {} };
-  router.dbManager = { getLatestData: () => reading.promise };
+  router.dbManager = {
+    getLatestData: (station, timeout) => {
+      assert.equal(station, 'pak_nam_pran');
+      assert.equal(timeout, 5000);
+      return reading.promise;
+    }
+  };
   router.setupShareRoutes();
   const request = { method: 'GET', query: {} };
   const response = () => ({

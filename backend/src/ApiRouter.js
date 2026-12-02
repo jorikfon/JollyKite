@@ -130,7 +130,7 @@ export class ApiRouter {
       let key;
       let work;
       try {
-        lookup ??= this.dbManager.getLatestData().finally(() => { lookup = null; });
+        lookup ??= this.dbManager.getLatestData('pak_nam_pran', 5000).finally(() => { lookup = null; });
         const row = await lookup;
         if (!row) return res.status(404).json({ error: 'No wind data available' });
         key = String(new Date(row.timestamp).getTime());

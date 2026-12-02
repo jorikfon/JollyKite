@@ -250,10 +250,14 @@ test('a failed server push registration leaves the browser free to retry', async
     const { context } = createBrowser();
     let activeSubscription = null;
     let accepted = false;
+    let rollbackFails = false;
     const pushManager = {
         getSubscription: async () => activeSubscription,
         subscribe: async () => activeSubscription = {
-            unsubscribe: async () => { activeSubscription = null; }
+            unsubscribe: async () => {
+                if (rollbackFails) throw new Error('Browser rollback failed');
+                activeSubscription = null;
+            }
         }
     };
     context.window.PushManager = true;
@@ -265,10 +269,17 @@ test('a failed server push registration leaves the browser free to retry', async
     const NotificationManager = await loadModule(context, {}, 'NotificationManager.js');
     const manager = new NotificationManager();
     await assert.rejects(manager.subscribe(), /Failed to save subscription/);
+    assert.equal(activeSubscription, null);
     assert.equal(await manager.isSubscribed(), false);
+
+    rollbackFails = true;
+    await assert.rejects(manager.subscribe(), /Failed to save subscription/);
+    const reloaded = new NotificationManager();
+    assert.ok(activeSubscription);
+    assert.equal(await reloaded.isSubscribed(), false);
     accepted = true;
-    assert.equal(await manager.subscribe(), true);
-    assert.equal(await manager.isSubscribed(), true);
+    assert.equal(await reloaded.subscribe(), true);
+    assert.equal(await reloaded.isSubscribed(), true);
 });
 
 test('SSE and the first wind GET do not wait for history and forecast', async (t) => {

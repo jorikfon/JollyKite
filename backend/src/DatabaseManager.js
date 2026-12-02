@@ -160,14 +160,15 @@ export class DatabaseManager {
   /**
    * Get latest wind measurement
    */
-  async getLatestData(stationId = 'pak_nam_pran') {
-    const { rows } = await this.pool.query(
-      `SELECT * FROM wind_data
+  async getLatestData(stationId = 'pak_nam_pran', queryTimeout) {
+    const { rows } = await this.pool.query({
+      text: `SELECT * FROM wind_data
        WHERE station_id = $1
        ORDER BY timestamp DESC
        LIMIT 1`,
-      [stationId]
-    );
+      values: [stationId],
+      query_timeout: queryTimeout
+    });
     return rows[0] || null;
   }
 
