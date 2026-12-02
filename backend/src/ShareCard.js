@@ -1,5 +1,5 @@
 // Share card: text line, SVG/PNG image and OG page for one wind measurement.
-// Stateless: the link id is "<lang>-<measurement time>", so there is nothing to store or forge.
+// The link id is "<lang>-<measurement time>"; all languages use the same saved summary.
 import fs from 'fs';
 import { SCALE, buildChart, windColor } from './WindSummary.js';
 
@@ -30,11 +30,13 @@ export const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 export const pickLang = lang => (Object.hasOwn(TEXTS, lang) ? lang : 'en');
 
 export const makeId = (lang, timestamp) =>
-  `${pickLang(lang)}-${Math.floor(new Date(timestamp).getTime() / 1000).toString(36)}`;
+  `${pickLang(lang)}-${new Date(timestamp).getTime().toString(36)}`;
 
 export function parseId(id) {
-  const match = /^(en|ru|de|th)-([0-9a-z]{1,8})$/.exec(id);
-  return match && { lang: match[1], seconds: parseInt(match[2], 36) };
+  const match = /^(en|ru|de|th)-([0-9a-z]{1,10})$/.exec(id);
+  if (!match) return null;
+  const timestamp = parseInt(match[2], 36);
+  return makeId(match[1], timestamp) === id ? { lang: match[1], timestamp } : null;
 }
 
 /** Bangkok calendar date and hour of a measurement. */

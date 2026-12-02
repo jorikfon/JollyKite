@@ -12,6 +12,7 @@ import { CalibrationManager } from './src/CalibrationManager.js';
 import { ForecastModelManager } from './src/ForecastModelManager.js';
 import { AmbientHistoryImporter } from './src/AmbientHistoryImporter.js';
 import { ForecastBacktestImporter } from './src/ForecastBacktestImporter.js';
+import { MAX_AGE_MS } from './src/ShareCard.js';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -183,6 +184,7 @@ async function initialize() {
     // Schedule daily cleanup (every day at 00:05)
     cron.schedule('5 0 * * *', async () => {
       try {
+        await dbManager.cleanupShareSummaries(new Date(Date.now() - MAX_AGE_MS));
         await dbManager.cleanupOldData(3650); // Keep ~10 years of raw 5-min data (effectively never)
         notificationManager.resetDailyLog(); // Reset notification log
         console.log(`✓ Old data cleaned up at ${new Date().toISOString()}`);

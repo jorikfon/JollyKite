@@ -71,8 +71,8 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
 
-  // Share pages and images go straight to the browser: no offline JSON stub instead of a page
-  if (url.pathname.startsWith('/api/s/')) return;
+  // Share pages and timestamp-specific data have their own cache policy.
+  if (url.pathname.startsWith('/api/s/') || url.pathname === '/api/wind/summary') return;
 
   // НЕ кэшировать плитки карт - всегда загружать из сети
   if (isMapTile(url)) {

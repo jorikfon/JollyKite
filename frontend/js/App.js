@@ -150,7 +150,7 @@ class App {
                 // Перерисовать текущие данные о ветре
                 if (this.lastWindData) {
                     this.updateWindDisplay(this.lastWindData);
-                    this.windOutlook.refresh();
+                    this.windOutlook.refresh(this.lastWindData?.timestamp);
                 }
                 // Перерисовать графики
                 await this.loadInitialData();
@@ -406,8 +406,8 @@ class App {
         }
 
         if (isNew) {
-            this.shareButton.refresh();
-            this.windOutlook.refresh();
+            this.shareButton.refresh(windData.timestamp);
+            this.windOutlook.refresh(windData.timestamp);
             this.windStatistics.addMeasurement(windData);
             if (this.historyManager.isStorageAvailable()) {
                 this.historyManager.saveWindData(windData);

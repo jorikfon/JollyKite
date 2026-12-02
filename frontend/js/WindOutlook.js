@@ -21,16 +21,20 @@ class WindOutlook {
         return this.settings.getSetting('windSpeedUnit') || 'knots';
     }
 
-    async refresh() {
+    async refresh(timestamp) {
+        if (!timestamp) return;
         const request = ++this.request;
+        this.data = null;
+        this.render();
         try {
-            const response = await fetch(`${config.api.backend}/wind/summary?unit=${this.unit()}`);
+            const query = new URLSearchParams({ unit: this.unit(), at: timestamp.getTime() });
+            const response = await fetch(`${config.api.backend}/wind/summary?${query}`);
+            if (!response.ok) return;
             const data = await response.json();
-            if (request !== this.request || !data.chart) return;
+            if (request !== this.request || !data.chart || Date.parse(data.timestamp) !== timestamp.getTime()) return;
             this.data = data;
             this.render();
         } catch (error) {
-            // the previous outlook stays on screen
             console.warn('Wind outlook unavailable:', error.message);
         }
     }
@@ -39,7 +43,13 @@ class WindOutlook {
         const change = document.getElementById('windChangeLine');
         const detail = document.getElementById('windDetailLine');
         const chart = document.getElementById('windChart');
-        if (!this.data || !change || !detail || !chart) return;
+        if (!change || !detail || !chart) return;
+        if (!this.data) {
+            change.textContent = '';
+            detail.textContent = '';
+            chart.replaceChildren();
+            return;
+        }
         const { trendChange, direction, wave } = this.data;
         const unit = this.unit();
 

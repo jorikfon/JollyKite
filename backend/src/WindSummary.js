@@ -2,6 +2,7 @@
 // both show the same numbers and the very same chart.
 
 const HOUR = 60 * 60 * 1000;
+const isValidSpeed = speed => Number.isFinite(speed) && speed >= 0 && speed <= 200;
 
 // Same steps as getWindColor() of the PWA charts: [from knots, colour]
 export const SCALE = [
@@ -20,11 +21,12 @@ const clock = ms => bangkok(ms).slice(11, 16);
  * `wind` is the formatted (calibrated) row.
  */
 export async function collectSummary({ dbManager, forecastModelManager, forecastCollector }, row, wind) {
+  if (!isValidSpeed(wind.windSpeedKnots)) throw new Error('Invalid measured wind speed');
   const at = new Date(row.timestamp).getTime();
   const date = bangkok(at).slice(0, 10);
   const hour = Number(bangkok(at).slice(11, 13));
 
-  const [today, trend, wave, forecast] = await Promise.all([
+  const [today, trend, wave, snapshot] = await Promise.all([
     dbManager.getDataInRange('pak_nam_pran', `${date}T00:00:00+07:00`, new Date(at + 1).toISOString()),
     dbManager.calculateTrend('pak_nam_pran', new Date(at)),
     // Outside the 6:00-19:00 working window no wave is shown
@@ -36,11 +38,13 @@ export async function collectSummary({ dbManager, forecastModelManager, forecast
         .catch(error => (console.warn('⚠ Forecast snapshot unavailable:', error.message), []))
       : []
   ]);
+  const forecast = snapshot.filter(point => isValidSpeed(point.speed));
+  const measurements = today.filter(row => isValidSpeed(Number(row.wind_speed_knots)));
 
   // The same intraday correction as the "today" timeline (/wind/today/full)
   const factor = forecast.length && forecastCollector
     ? forecastCollector.calculateCorrectionFactor(
-      today.map(r => ({ time: new Date(r.timestamp).toISOString(), avg_speed: Number(r.wind_speed_knots) })),
+      measurements.map(r => ({ time: new Date(r.timestamp).toISOString(), avg_speed: Number(r.wind_speed_knots) })),
       forecast.map(f => ({ date: `${date}T${String(f.hour).padStart(2, '0')}:00:00+07:00`, speed: f.speed })))
     : 1;
 
@@ -49,16 +53,15 @@ export async function collectSummary({ dbManager, forecastModelManager, forecast
     speed: wind.windSpeedKnots,
     gust: wind.windGustKnots,
     windDir: wind.windDir,
-    trendChange: trend.trend === 'insufficient_data' ? null : trend.change,
+    trendChange: trend.trend === 'insufficient_data' || !Number.isFinite(trend.change) ? null : trend.change,
     direction: ['stable', 'variable', 'changing'].includes(trend.directionTrend) ? trend.directionTrend : null,
     wave,
-    measured: today
+    measured: measurements
       .map(r => ({ at: new Date(r.timestamp).getTime(), knots: Number(r.wind_speed_knots) }))
       .filter(p => p.at >= at - 2 * HOUR),
     forecast: forecast
       .map(f => ({ at: Date.parse(`${date}T00:00:00+07:00`) + f.hour * HOUR, knots: f.speed * factor }))
-      // closer than 20 minutes the point would sit on top of the current one
-      .filter(p => p.at > at + HOUR / 3)
+      .filter(p => p.at > at && p.at <= at + 4 * HOUR)
       .slice(0, 4)
   };
 }
@@ -87,7 +90,9 @@ export function buildChart(summary, { x, y, w, h, id, factor = 1 }) {
   }).join('');
   let svg = `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" y1="${y + h}" x2="0" y2="${y}">${stops}</linearGradient>`;
 
-  for (let knots = low + 5; knots < high; knots += 5) {
+  const gridStep = Math.max(5, Math.ceil((high - low) / 50) * 5);
+  for (let i = 1; i < 10 && low + i * gridStep < high; i++) {
+    const knots = low + i * gridStep;
     svg += `<line x1="${x}" y1="${py(knots)}" x2="${x + w}" y2="${py(knots)}" stroke="#fff" stroke-opacity="0.12"/>`;
   }
   svg += `<line x1="${px(now)}" y1="${y}" x2="${px(now)}" y2="${y + h}" stroke="#fff" stroke-opacity="0.4" stroke-dasharray="4 5"/>`;

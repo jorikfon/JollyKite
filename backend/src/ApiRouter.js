@@ -7,6 +7,12 @@ import { buildChart, collectSummary } from './WindSummary.js';
 
 // Absolute origin for share links and og:image; nginx hides the real scheme behind Caddy
 const PUBLIC_URL = process.env.PUBLIC_URL || 'https://pnp.miko.ru';
+const MAX_SHARE_REQUESTS = 12;
+
+function isShareTime(timestamp) {
+  const age = Date.now() - timestamp;
+  return age >= 0 && age < share.MAX_AGE_MS;
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -87,36 +93,56 @@ export class ApiRouter {
     let entry = this.summaries.get(key);
     // 5 minutes, so a temporary wave or snapshot miss does not stick to this measurement
     if (!entry || Date.now() - entry.created > 5 * 60 * 1000) {
-      entry = { created: Date.now(), summary: collectSummary(this, row, this.formatWindData(row)) };
-      entry.summary.catch(() => this.summaries.delete(key));
+      entry = { created: Date.now(), summary: this.loadSummary(row) };
+      entry.summary.catch(() => {
+        if (this.summaries.get(key) === entry) this.summaries.delete(key);
+      });
       this.summaries.set(key, entry);
       if (this.summaries.size > 40) this.summaries.delete(this.summaries.keys().next().value);
     }
     return entry.summary;
   }
 
-  async buildShareCard(row, lang) {
-    return share.describe(await this.getSummary(row), lang);
+  async loadSummary(row) {
+    return await this.dbManager.getShareSummary(row.timestamp)
+      ?? collectSummary(this, row, this.formatWindData(row));
   }
 
-  /** Card for a share id, null when the id is invalid, unknown or older than a week. */
-  async findShareCard(id) {
-    const parsed = share.parseId(id);
-    if (!parsed) return null;
-    const from = parsed.seconds * 1000;
-    if (Date.now() - from > share.MAX_AGE_MS) return null;
+  async getSummaryReading(value) {
+    if (typeof value !== 'string' || !/^\d{13}$/.test(value)) return null;
+    const at = Number(value);
+    if (!isShareTime(at)) return null;
     const [row] = await this.dbManager.getDataInRange(
-      'pak_nam_pran', new Date(from).toISOString(), new Date(from + 1000).toISOString()
+      'pak_nam_pran', new Date(at).toISOString(), new Date(at + 1).toISOString()
     );
-    return row ? this.buildShareCard(row, parsed.lang) : null;
+    return row;
+  }
+
+  async findShareCard({ timestamp, lang }) {
+    const summary = await this.dbManager.getShareSummary(new Date(timestamp));
+    return summary ? share.describe(summary, lang) : null;
   }
 
   setupShareRoutes() {
-    // Top block of the home screen: the same data and chart as the share card
-    this.router.get('/wind/summary', async (req, res) => {
+    // Bound DB and rendering work before any public request can enqueue it.
+    let pending = 0;
+    const limited = handler => async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      if (pending >= MAX_SHARE_REQUESTS) return res.status(503).end();
+      pending++;
       try {
-        const row = await this.dbManager.getLatestData();
-        res.setHeader('Cache-Control', 'no-store');
+        await handler(req, res);
+      } finally {
+        pending--;
+      }
+    };
+
+    // Top block of the home screen: the same data and chart as the share card
+    this.router.get('/wind/summary', limited(async (req, res) => {
+      try {
+        const row = req.query.at === undefined
+          ? await this.dbManager.getLatestData()
+          : await this.getSummaryReading(req.query.at);
         if (!row) return res.status(404).json({ error: 'No wind data available' });
         const summary = await this.getSummary(row);
         const factor = req.query.unit === 'ms' ? 0.514444 : 1;
@@ -130,34 +156,38 @@ export class ApiRouter {
         console.error('✗ Wind summary error:', error.message);
         res.status(500).json({ error: 'Summary unavailable' });
       }
-    });
+    }));
 
-    // Text and link for the share button
-    this.router.get('/share', async (req, res) => {
+    // Prepare a stable link before opening the native share sheet.
+    this.router.post('/share', limited(async (req, res) => {
       try {
-        const row = await this.dbManager.getLatestData();
-        const age = row ? Date.now() - new Date(row.timestamp).getTime() : Infinity;
-        res.setHeader('Cache-Control', 'no-store');
-        if (age > share.MAX_AGE_MS) {
+        const row = await this.getSummaryReading(req.query.at);
+        if (!row) {
           return res.status(404).json({ error: 'No wind data available' });
         }
         const lang = share.pickLang(req.query.lang);
-        const card = await this.buildShareCard(row, lang);
+        const saved = await this.dbManager.getShareSummary(row.timestamp)
+          ?? await this.dbManager.saveShareSummary(row.timestamp, await this.getSummary(row));
+        const card = share.describe(saved, lang);
         res.json({
           title: 'Pak Nam Pran',
-          text: share.shareLine(card, age < 30 * 60 * 1000 ? card.t.now : card.time),
+          text: share.shareLine(card, `${card.day} · ${card.time}`),
           url: `${PUBLIC_URL}/api/s/${share.makeId(lang, row.timestamp)}`
         });
       } catch (error) {
         console.error('✗ Share error:', error.message);
         res.status(500).json({ error: 'Share unavailable' });
       }
-    });
+    }));
 
     // Landing page with OG tags (under /api so the production nginx needs no change)
-    this.router.get('/s/:id', async (req, res) => {
+    this.router.get('/s/:id', limited(async (req, res) => {
       try {
-        const card = await this.findShareCard(req.params.id);
+        const parsed = share.parseId(req.params.id);
+        if (!parsed || !isShareTime(parsed.timestamp)) {
+          return res.redirect('/');
+        }
+        const card = await this.findShareCard(parsed);
         if (!card) return res.redirect('/');
         const pageUrl = `${PUBLIC_URL}/api/s/${req.params.id}`;
         // No ".png": nginx serves any *.png path as a static file
@@ -166,28 +196,33 @@ export class ApiRouter {
         console.error('✗ Share page error:', error.message);
         res.redirect('/');
       }
-    });
+    }));
 
-    this.router.get('/s/:id/image', async (req, res) => {
+    this.router.get('/s/:id/image', limited(async (req, res) => {
       const { id } = req.params;
+      const parsed = share.parseId(id);
+      if (!parsed || !isShareTime(parsed.timestamp)) return res.status(404).end();
       try {
         let image = this.shareImages.get(id);
         if (!image) {
-          const card = await this.findShareCard(id);
-          if (!card) return res.status(404).end();
-          image = share.renderPng(share.buildSvg(card));
+          image = this.findShareCard(parsed).then(card => card ? share.renderPng(share.buildSvg(card)) : null);
           this.shareImages.set(id, image);
           if (this.shareImages.size > 40) this.shareImages.delete(this.shareImages.keys().next().value);
         }
         const png = await image;
-        res.setHeader('Cache-Control', 'public, max-age=86400');
+        if (!png) {
+          if (this.shareImages.get(id) === image) this.shareImages.delete(id);
+          return res.status(404).end();
+        }
+        const ttl = Math.min(86400, Math.max(0, Math.floor((parsed.timestamp + share.MAX_AGE_MS - Date.now()) / 1000)));
+        res.setHeader('Cache-Control', `public, max-age=${ttl}`);
         res.type('png').send(png);
       } catch (error) {
         this.shareImages.delete(id);
         console.error('✗ Share image error:', error.message);
         res.status(503).end();
       }
-    });
+    }));
   }
 
   setupRoutes() {

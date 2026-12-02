@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import pg from 'pg';
 import { DatabaseManager } from '../src/DatabaseManager.js';
+import { ForecastModelManager } from '../src/ForecastModelManager.js';
 
 // Только явно выбранная локальная тестовая БД; никаких соединений с рабочей БД.
 const connectionString = process.env.TEST_DATABASE_URL;
@@ -73,4 +74,40 @@ test('выборка «на момент измерения» не видит б
   assert.equal(measurements.length, 3);
   assert.ok(measurements.every(m => m.timestamp <= asOf && m.wind_speed_knots === 10));
   assert.equal((await db.calculateDirectionStability('pak_nam_pran', asOf)).directionTrend, 'stable');
+});
+
+test('сохранённая сводка переживает повторную подготовку ссылки', { skip: !connectionString }, async t => {
+  const db = await database(t);
+  await db.pool.query('CREATE TEMP TABLE wind_share_summaries (timestamp TIMESTAMPTZ PRIMARY KEY, summary JSONB NOT NULL)');
+  const timestamp = new Date();
+  const first = { timestamp: timestamp.toISOString(), speed: 18 };
+  assert.deepEqual(await db.saveShareSummary(timestamp, first), first);
+  assert.deepEqual(await db.saveShareSummary(timestamp, { ...first, speed: 20 }), first);
+  assert.deepEqual(await db.getShareSummary(timestamp), first);
+
+  await db.cleanupShareSummaries(new Date(timestamp.getTime() + 1));
+  assert.equal(await db.getShareSummary(timestamp), null);
+});
+
+test('снимок прогноза сохраняется целиком и использует часы Бангкока', { skip: !connectionString }, async t => {
+  const db = await database(t);
+  await db.pool.query(`CREATE TEMP TABLE forecast_snapshots (
+    snapshot_time TIMESTAMPTZ, model_id TEXT, target_date DATE, target_hour INTEGER,
+    speed DOUBLE PRECISION NOT NULL, gust DOUBLE PRECISION, direction INTEGER
+  )`);
+  const data = [
+    { date: '2026-12-02T08:00:00.000Z', speed: 18, gust: 24, direction: 90 },
+    { date: '2026-12-02T09:00:00.000Z', speed: 20, gust: 25, direction: 90 }
+  ];
+  const modelManager = new ForecastModelManager(db.pool, { fetchWindForecast: async () => data });
+  modelManager.models = [{ id: 'test', name: 'Test' }];
+  await modelManager.saveForcastSnapshots();
+  const asOf = new Date(Date.now() + 1000);
+  assert.deepEqual(await modelManager.getSnapshotForecast('test', '2026-12-02', asOf),
+    [{ hour: 15, speed: 18 }, { hour: 16, speed: 20 }]);
+
+  data[1].speed = null;
+  await assert.rejects(modelManager.saveForcastSnapshots(), { code: '23502' });
+  const { rows: [row] } = await db.pool.query('SELECT COUNT(*)::int AS count FROM forecast_snapshots');
+  assert.equal(row.count, 2);
 });

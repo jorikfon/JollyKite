@@ -107,7 +107,6 @@ export class ForecastModelManager {
    * Save forecast snapshots for all models (called every 3 hours by cron)
    */
   async saveForcastSnapshots() {
-    const snapshotTime = new Date().toISOString();
     console.log(`📸 Saving forecast snapshots for ${this.models.length} models...`);
 
     const results = await Promise.allSettled(
@@ -121,17 +120,20 @@ export class ForecastModelManager {
     for (const result of results) {
       if (result.status === 'fulfilled') {
         const { model, forecast } = result.value;
+        const dates = [];
+        const hours = [];
         for (const entry of forecast) {
           const dt = new Date(entry.date);
-          const targetDate = dt.toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' });
-          const targetHour = dt.getHours();
-
-          await this.pool.query(
-            `INSERT INTO forecast_snapshots (snapshot_time, model_id, target_date, target_hour, speed, gust, direction)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-            [snapshotTime, model.id, targetDate, targetHour, entry.speed, entry.gust, entry.direction]
-          );
+          dates.push(dt.toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' }));
+          hours.push(Number(dt.toLocaleTimeString('en-GB', { timeZone: 'Asia/Bangkok', hour: '2-digit', hourCycle: 'h23' })));
         }
+        await this.pool.query(
+          `INSERT INTO forecast_snapshots (snapshot_time, model_id, target_date, target_hour, speed, gust, direction)
+           SELECT statement_timestamp(), $1, dates, hours, speeds, gusts, directions
+           FROM unnest($2::date[], $3::int[], $4::float8[], $5::float8[], $6::int[])
+             AS points(dates, hours, speeds, gusts, directions)`,
+          [model.id, dates, hours, forecast.map(entry => entry.speed), forecast.map(entry => entry.gust), forecast.map(entry => entry.direction)]
+        );
         savedCount++;
         console.log(`  ✓ ${model.name}: ${forecast.length} hours saved`);
       } else {

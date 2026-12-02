@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import express from 'express';
+import { ApiRouter } from '../src/ApiRouter.js';
 import { bangkokDateHour, buildPage, buildSvg, describe, makeId, parseId, shareLine } from '../src/ShareCard.js';
 import { buildChart, collectSummary, windColor } from '../src/WindSummary.js';
 
@@ -15,10 +17,49 @@ const summary = (over = {}) => ({
 const clean = svg => assert.doesNotMatch(svg, /NaN|undefined|Infinity|null/);
 
 test('share id round-trips and rejects junk', () => {
-  assert.deepEqual(parseId(makeId('ru', NOW)), { lang: 'ru', seconds: at(NOW) / 1000 });
+  assert.deepEqual(parseId(makeId('ru', at(NOW) + 123)), { lang: 'ru', timestamp: at(NOW) + 123 });
   assert.equal(parseId('xx-abc'), null);
   assert.equal(parseId('ru-<script>'), null);
   assert.match(makeId('__proto__', NOW), /^en-/);
+});
+
+test('a shared reading keeps its original conditions after the summary cache is cleared', async t => {
+  const timestamp = Date.now() - 1000;
+  const stored = new Map();
+  const router = Object.create(ApiRouter.prototype);
+  router.router = express.Router();
+  router.shareImages = new Map();
+  router.dbManager = {
+    getLatestData: async () => ({ timestamp: new Date(timestamp + 500) }),
+    getDataInRange: async (station, from) => {
+      assert.equal(from, new Date(timestamp).toISOString());
+      return [{ timestamp: new Date(timestamp) }];
+    },
+    getShareSummary: async date => stored.get(date.getTime()),
+    saveShareSummary: async (date, data) => {
+      stored.set(date.getTime(), data);
+      return data;
+    }
+  };
+  router.getSummary = async () => summary({ timestamp: new Date(timestamp), speed: 18.2 });
+  router.setupShareRoutes();
+  const app = express();
+  app.use('/api', router.router);
+  const server = app.listen(0, '127.0.0.1');
+  t.after(() => server.close());
+  await new Promise(resolve => server.once('listening', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  const response = await fetch(`${base}/api/share?lang=ru&at=${timestamp}`, { method: 'POST' });
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  const path = new URL(payload.url).pathname;
+  assert.equal(path.split('/').at(-1), makeId('ru', timestamp));
+  assert.match(payload.text, /18 уз/);
+  router.getSummary = async () => { throw new Error('The sources must not be queried again'); };
+  const landing = await fetch(base + path);
+  assert.equal(landing.status, 200);
+  assert.match(await landing.text(), /18 уз/);
 });
 
 test('line shows wave with tilde in sender language, no forecast word, no kite', () => {

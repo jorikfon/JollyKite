@@ -128,7 +128,7 @@ export class ForecastCollector {
             if (!response.ok) throw new Error(`Marine API returned ${response.status}`);
             return response.json();
           })
-          .then(data => data.hourly.wave_height)
+          .then(data => data.hourly?.wave_height ?? [])
           .catch(error => {
             console.warn('⚠ Wave height unavailable:', error.message);
             // Retry in 5 minutes instead of on every request
@@ -139,7 +139,8 @@ export class ForecastCollector {
       this.waveCache.set(date, entry);
       if (this.waveCache.size > 10) this.waveCache.delete(this.waveCache.keys().next().value);
     }
-    return (await entry.heights)[hour] ?? null;
+    const height = (await entry.heights)[hour];
+    return Number.isFinite(height) && height >= 0 ? height : null;
   }
 
   /**

@@ -52,6 +52,13 @@ export class DatabaseManager {
     const { rows } = await this.pool.query('SELECT COUNT(*) as count FROM wind_data');
     const recordCount = rows[0]?.count || 0;
     console.log(`✓ Working database initialized (${recordCount} existing records)`);
+
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS wind_share_summaries (
+        timestamp TIMESTAMPTZ PRIMARY KEY,
+        summary JSONB NOT NULL
+      )
+    `);
   }
 
   /**
@@ -125,6 +132,27 @@ export class DatabaseManager {
       [stationId, fromIso, toIso]
     );
     return rows;
+  }
+
+  async getShareSummary(timestamp) {
+    const { rows } = await this.pool.query(
+      'SELECT summary FROM wind_share_summaries WHERE timestamp = $1',
+      [timestamp]
+    );
+    return rows[0]?.summary ?? null;
+  }
+
+  async saveShareSummary(timestamp, summary) {
+    const { rows } = await this.pool.query(
+      `INSERT INTO wind_share_summaries (timestamp, summary) VALUES ($1, $2)
+       ON CONFLICT (timestamp) DO NOTHING RETURNING summary`,
+      [timestamp, summary]
+    );
+    return rows[0]?.summary ?? this.getShareSummary(timestamp);
+  }
+
+  async cleanupShareSummaries(cutoff) {
+    await this.pool.query('DELETE FROM wind_share_summaries WHERE timestamp < $1', [cutoff]);
   }
 
   /**

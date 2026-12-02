@@ -16,28 +16,28 @@ class ShareButton {
         if (!this.button) return false;
         this.button.addEventListener('click', () => this.share());
         this.i18n.on('localeChange', () => {
-            // the old text is in the wrong language
-            this.payload = null;
-            this.button.hidden = true;
             this.refresh();
         });
         return true;
     }
 
-    async refresh() {
-        if (!this.button) return;
+    async refresh(timestamp = this.timestamp) {
+        if (!this.button || !timestamp) return;
+        this.timestamp = timestamp;
         const request = ++this.request;
-        // The previous reading stays shareable meanwhile: hiding on every refresh would jump the layout
+        this.payload = null;
+        this.button.disabled = true;
         let payload = null;
         try {
-            const response = await fetch(`${config.api.backend}/share?lang=${this.i18n.getLocale()}`);
-            const data = await response.json();
-            if (data.url) payload = data;
+            const query = new URLSearchParams({ lang: this.i18n.getLocale(), at: timestamp.getTime() });
+            const response = await fetch(`${config.api.backend}/share?${query}`, { method: 'POST' });
+            if (response.ok) payload = await response.json();
         } catch (error) {
             console.warn('Share data unavailable:', error.message);
         }
         if (request !== this.request) return;
         this.payload = payload;
+        this.button.disabled = !payload;
         this.button.hidden = !payload;
     }
 
