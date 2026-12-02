@@ -180,7 +180,7 @@ function createBrowser() {
     return { context, stubs, server, sources, document, window, location };
 }
 
-async function loadApp(context, stubs) {
+async function loadModule(context, stubs, entry) {
     const modules = new Map(); // one instance per URL, so config.js etc. are shared
     const load = (url) => {
         if (!modules.has(url)) {
@@ -193,7 +193,7 @@ async function loadApp(context, stubs) {
         }
         return modules.get(url);
     };
-    const root = await load(new URL('App.js', JS_DIR).href);
+    const root = await load(new URL(entry, JS_DIR).href);
     await root.link((specifier, parent) => load(new URL(specifier, parent.identifier).href));
     await root.evaluate();
     return root.namespace.default;
@@ -204,7 +204,7 @@ async function startApp(t, { at = '10:00:00', current = reading('09:59:40'), bef
     const env = createBrowser();
     env.server.current = current;
     before?.(env);
-    const App = await loadApp(env.context, env.stubs);
+    const App = await loadModule(env.context, env.stubs, 'App.js');
     const app = new App();
     env.ready = app.init();
     await flush();
@@ -244,6 +244,31 @@ test('the live panel spells out extreme speed and offshore direction when each a
     assert.equal(text(env, 'windWarningText'), 'wind.categories.extreme.title');
     app.applyWindData(reading('09:59:50', { windSpeedKnots: 32, windDir: 270 }));
     assert.equal(text(env, 'windWarningText'), 'summary.offshore · wind.categories.extreme.title');
+});
+
+test('a failed server push registration leaves the browser free to retry', async () => {
+    const { context } = createBrowser();
+    let activeSubscription = null;
+    let accepted = false;
+    const pushManager = {
+        getSubscription: async () => activeSubscription,
+        subscribe: async () => activeSubscription = {
+            unsubscribe: async () => { activeSubscription = null; }
+        }
+    };
+    context.window.PushManager = true;
+    context.navigator = { serviceWorker: { ready: Promise.resolve({ pushManager }) } };
+    context.Notification = { requestPermission: async () => 'granted' };
+    context.fetch = async () => ({ ok: accepted });
+    context.window.atob = globalThis.atob;
+    context.AbortSignal = globalThis.AbortSignal;
+    const NotificationManager = await loadModule(context, {}, 'NotificationManager.js');
+    const manager = new NotificationManager();
+    await assert.rejects(manager.subscribe(), /Failed to save subscription/);
+    assert.equal(await manager.isSubscribed(), false);
+    accepted = true;
+    assert.equal(await manager.subscribe(), true);
+    assert.equal(await manager.isSubscribed(), true);
 });
 
 test('SSE and the first wind GET do not wait for history and forecast', async (t) => {

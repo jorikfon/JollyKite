@@ -52,25 +52,30 @@ class NotificationManager {
             // Get service worker registration
             const registration = await navigator.serviceWorker.ready;
 
-            // Subscribe to push notifications with VAPID public key
-            const subscription = await registration.pushManager.subscribe({
+            const existing = await registration.pushManager.getSubscription();
+            const subscription = existing ?? await registration.pushManager.subscribe({
                 userVisibleOnly: true,
                 applicationServerKey: this.urlBase64ToUint8Array(
                     'BKbAJNbB1Rq1fphPamNav3wW4O9FFWvtZzD0NyxcEZwU_PtGv4_Sm7q2NQYfBBFQAlNb4pre7Z4Szhc2vJHYXYU'
                 )
             });
 
-            // Send subscription to backend
-            const response = await fetch(`${this.apiBaseUrl}/notifications/subscribe`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify(subscription)
-            });
-
-            if (!response.ok) {
-                throw new Error('Failed to save subscription');
+            try {
+                const response = await fetch(`${this.apiBaseUrl}/notifications/subscribe`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    signal: AbortSignal.timeout(config.intervals.windRequestTimeout),
+                    body: JSON.stringify(subscription)
+                });
+                if (!response.ok) throw new Error('Failed to save subscription');
+            } catch (error) {
+                // A subscription created in this attempt must not hide the retry banner.
+                if (!existing) {
+                    await subscription.unsubscribe().catch(rollbackError => {
+                        console.warn('Could not reset the push subscription:', rollbackError.message);
+                    });
+                }
+                throw error;
             }
 
             this.subscription = subscription;

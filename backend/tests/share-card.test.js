@@ -153,6 +153,29 @@ test('concurrent visitors share the lookup and save for the same reading', { tim
   assert.equal(saves, 1);
 });
 
+test('a stalled latest-reading lookup admits at most 128 waiting requests', async () => {
+  const handlers = new Map();
+  const reading = Promise.withResolvers();
+  const router = Object.create(ApiRouter.prototype);
+  router.router = { get: (path, handler) => handlers.set(path, handler), post() {} };
+  router.dbManager = { getLatestData: () => reading.promise };
+  router.setupShareRoutes();
+  const request = { method: 'GET', query: {} };
+  const response = () => ({
+    setHeader() { return this; },
+    status(code) { this.code = code; return this; },
+    end() {},
+    json() {}
+  });
+  const handler = handlers.get('/wind/summary');
+  const waiters = Array.from({ length: 128 }, () => handler(request, response()));
+  const overflow = response();
+  const rejected = handler(request, overflow);
+  reading.resolve(null);
+  await Promise.all([...waiters, rejected]);
+  assert.equal(overflow.code, 503);
+});
+
 test('line shows wave with tilde in sender language, no forecast word, no kite', () => {
   const card = describe(summary(), 'ru');
   assert.equal(shareLine(card, card.t.now), 'Pak Nam Pran сейчас: 18 уз, порывы 24, onshore ✅, волна ~0,5 м');

@@ -115,6 +115,7 @@ export class ApiRouter {
   setupShareRoutes() {
     const readings = new Map();
     let lookup = null;
+    let liveRequests = 0;
     const busy = res => res.setHeader('Retry-After', '2').status(503).end();
     // Only the current reading can start work; historical links read their saved summary.
     const withReading = (handler, message) => async (req, res) => {
@@ -124,6 +125,8 @@ export class ApiRouter {
       if (!latest && (typeof at !== 'string' || !/^\d{13}$/.test(at) || !isShareTime(Number(at)))) {
         return res.status(404).json({ error: 'No wind data available' });
       }
+      if (liveRequests >= 128) return busy(res);
+      liveRequests++;
       let key;
       let work;
       try {
@@ -135,7 +138,7 @@ export class ApiRouter {
           return res.status(409).json({ error: 'Displayed wind measurement is no longer current' });
         }
         const existing = readings.get(key);
-        if (existing?.requests >= 128 || (!existing && readings.size >= 8)) return busy(res);
+        if (!existing && readings.size >= 8) return busy(res);
         work = existing ?? { requests: 0, saved: new Map() };
         readings.set(key, work);
         work.requests++;
@@ -144,6 +147,7 @@ export class ApiRouter {
         console.error(message, error.message);
         res.status(500).json({ error: message });
       } finally {
+        liveRequests--;
         if (work && --work.requests === 0) readings.delete(key);
       }
     };
