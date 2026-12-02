@@ -97,7 +97,21 @@ const FONT_FILES = ['NotoSans-Regular', 'NotoSans-Bold', 'NotoSansThai-Regular',
   .map(name => `/usr/share/fonts/noto/${name}.ttf`)
   .filter(file => fs.existsSync(file));
 
-export async function renderPng(svg) {
+// One render at a time: parallel renders of this public route OOM-killed the 256 MB container.
+// shortcut: renders queue in one process, pre-render per measurement if real traffic hits the limit
+const MAX_QUEUED = 20;
+let queue = Promise.resolve();
+let queued = 0;
+
+export function renderPng(svg) {
+  if (queued >= MAX_QUEUED) return Promise.reject(new Error('Render queue is full'));
+  queued++;
+  const result = queue.then(() => render(svg));
+  queue = result.catch(() => {}).then(() => { queued--; });
+  return result;
+}
+
+async function render(svg) {
   const { renderAsync } = await import('@resvg/resvg-js');
   const image = await renderAsync(svg, {
     font: {

@@ -155,7 +155,7 @@ export class ApiRouter {
       } catch (error) {
         this.shareImages.delete(id);
         console.error('✗ Share image error:', error.message);
-        res.status(500).end();
+        res.status(503).end();
       }
     });
   }

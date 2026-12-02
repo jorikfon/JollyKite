@@ -15,24 +15,30 @@ class ShareButton {
         this.button = document.getElementById('shareButton');
         if (!this.button) return false;
         this.button.addEventListener('click', () => this.share());
-        this.i18n.on('localeChange', () => this.refresh());
+        this.i18n.on('localeChange', () => {
+            // the old text is in the wrong language
+            this.payload = null;
+            this.button.hidden = true;
+            this.refresh();
+        });
         return true;
     }
 
     async refresh() {
         if (!this.button) return;
         const request = ++this.request;
-        this.payload = null;
-        this.button.hidden = true;
+        // The previous reading stays shareable meanwhile: hiding on every refresh would jump the layout
+        let payload = null;
         try {
             const response = await fetch(`${config.api.backend}/share?lang=${this.i18n.getLocale()}`);
             const data = await response.json();
-            if (request !== this.request || !data.url) return;
-            this.payload = data;
-            this.button.hidden = false;
+            if (data.url) payload = data;
         } catch (error) {
             console.warn('Share data unavailable:', error.message);
         }
+        if (request !== this.request) return;
+        this.payload = payload;
+        this.button.hidden = !payload;
     }
 
     async share() {
