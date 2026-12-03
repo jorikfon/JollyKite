@@ -40,6 +40,7 @@ const TEXTS = {
   }
 };
 export const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const EXTREME_WIND_KNOTS = 30;
 
 export const pickLang = lang => (Object.hasOwn(TEXTS, lang) ? lang : 'en');
 
@@ -68,7 +69,7 @@ export function bangkokDateHour(timestamp) {
 function shore(direction, speed) {
   const offshore = direction >= 225 && direction <= 315;
   const onshore = direction >= 45 && direction <= 135;
-  const extreme = speed > 30;
+  const extreme = speed > EXTREME_WIND_KNOTS;
   return {
     type: offshore ? 'offshore' : onshore ? 'onshore' : 'sideshore',
     extreme,
@@ -216,7 +217,11 @@ async function render(svg) {
 
 export function buildPage(card, { pageUrl, imageUrl }) {
   const title = escapeXml(`${card.speed} ${card.unitLabel}`);
-  const description = escapeXml([card.day, card.time, ...safetyWarnings(card)].join(' · '));
+  const details = [card.day, card.time, ...safetyWarnings(card)];
+  if (card.summary.gust > EXTREME_WIND_KNOTS) {
+    details.push(card.t.gustLine(card.gust, card.unitLabel));
+  }
+  const description = escapeXml(details.join(' · '));
   return `<!DOCTYPE html>
 <html>
 <head>

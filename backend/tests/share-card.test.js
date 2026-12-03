@@ -260,6 +260,15 @@ test('the share image and link preview spell out extreme speed and offshore dire
   }
 });
 
+test('the link preview reports a hazardous gust in the selected unit', () => {
+  const reading = summary({ gust: 35 });
+  const urls = { pageUrl: 'https://x/a', imageUrl: 'https://x/b' };
+  assert.match(buildPage(describe(reading, 'ru', 'knots'), urls),
+    /property="og:description" content="2 декабря · 14:00 · Порывы до 35 уз"/);
+  assert.match(buildPage(describe(reading, 'ru', 'ms'), urls),
+    /property="og:description" content="2 декабря · 14:00 · Порывы до 18 м\/с"/);
+});
+
 test('Thai card avoids sara am: the server renderer misplaces it', () => {
   for (const direction of ['stable', 'variable', 'changing']) {
     assert.doesNotMatch(buildSvg(describe(summary({ direction, windDir: 270 }), 'th')), /\u0e33/);
