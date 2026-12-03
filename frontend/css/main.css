@@ -387,6 +387,12 @@ header {
     display: block;
 }
 
+@media (max-width: 768px) {
+    #windChart .wind-chart-time {
+        font-size: 18px;
+    }
+}
+
 @media (min-width: 769px) {
     .wind-dashboard #mapSection:hover {
         transform: none;

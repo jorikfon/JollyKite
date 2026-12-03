@@ -193,15 +193,15 @@ export function buildChart(summary, { x, y, w, h, id, factor = 1 }) {
     const color = inkColor(windColor(p.knots));
     svg += `<circle cx="${px(p.at)}" cy="${py(p.knots)}" r="7" fill="${color}"/>`
       + text(px(p.at), py(p.knots) - 18, 32, Math.round(p.knots * factor), `text-anchor="${anchor}" font-weight="bold" fill="${color}"`)
-      + text(px(p.at), y + h + 36, 22, clock(p.at), `text-anchor="${anchor}" fill="#fff" fill-opacity="0.75"`);
+      + text(px(p.at), y + h + 36, 22, clock(p.at), `class="wind-chart-time" text-anchor="${anchor}" fill="#fff" fill-opacity="0.75"`);
   });
   svg += `<circle cx="${px(now)}" cy="${py(summary.speed)}" r="11" fill="${windColor(summary.speed)}" stroke="#fff" stroke-width="3"/>`;
 
-  svg += text(x, y + h + 36, 22, clock(start), 'fill="#fff" fill-opacity="0.75"');
+  svg += text(x, y + h + 36, 22, clock(start), 'class="wind-chart-time" fill="#fff" fill-opacity="0.75"');
   // The measurement time is in the header too, so drop it when the first forecast label is too close
   if (!summary.forecast.length || px(summary.forecast[0].at) - px(now) >= 70) {
     svg += text(px(now), y + h + 36, 22, clock(now),
-      `text-anchor="${summary.forecast.length ? 'middle' : 'end'}" font-weight="bold" fill="#fff"`);
+      `class="wind-chart-time" text-anchor="${summary.forecast.length ? 'middle' : 'end'}" font-weight="bold" fill="#fff"`);
   }
   return svg;
 }
