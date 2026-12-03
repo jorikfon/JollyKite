@@ -103,18 +103,27 @@ function chartSegments(measurements, now) {
       buckets = new Map();
       segments.push(buckets);
     }
-    const interval = Math.ceil((now - at) / CHART_INTERVAL);
-    if (!buckets.has(interval)) buckets.set(interval, { timeSum: 0, speedSum: 0, count: 0 });
-    const bucket = buckets.get(interval);
+    const slot = Math.ceil((now - at) / SAMPLE_INTERVAL);
+    if (!buckets.has(slot)) buckets.set(slot, { timeSum: 0, speedSum: 0, count: 0 });
+    const bucket = buckets.get(slot);
     bucket.timeSum += at;
     bucket.speedSum += knots;
     bucket.count++;
     previousAt = at;
   }
-  return segments.map(buckets => Array.from(buckets.values(), ({ timeSum, speedSum, count }) => ({
-    at: timeSum / count,
-    knots: speedSum / count
-  })));
+  return segments.map(buckets => {
+    // Give each occupied five-minute slot equal weight despite on-demand readings.
+    const windows = Map.groupBy(buckets, ([slot]) => Math.ceil(slot * SAMPLE_INTERVAL / CHART_INTERVAL));
+    return Array.from(windows.values(), slots => {
+      let timeSum = 0;
+      let speedSum = 0;
+      for (const [, bucket] of slots) {
+        timeSum += bucket.timeSum / bucket.count;
+        speedSum += bucket.speedSum / bucket.count;
+      }
+      return { at: timeSum / slots.length, knots: speedSum / slots.length };
+    });
+  });
 }
 
 /** SVG fragment: measured quarter-hour averages (solid), current reading, and forecast (dashed). */

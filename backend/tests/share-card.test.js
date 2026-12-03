@@ -304,6 +304,16 @@ test('the join uses the gap between raw readings, even when the averaged point i
   assert.doesNotMatch(chartAt(21), /stroke-width="7"/);
 });
 
+test('extra readings within one five-minute slot do not outweigh the other slots', () => {
+  const reading = (minutesBefore, knots) => ({ at: at(NOW) - minutesBefore * 60e3, knots });
+  const regular = [reading(12.5, 6), reading(7.5, 6), reading(2.5, 24)];
+  const frequent = [...regular.slice(0, 2), ...[4.5, 4, 3.5, 3, 2.5, 2, 1.5, 1, 0.5].map(minute => reading(minute, 24))];
+  const path = measured => buildChart(summary({ measured }), { x: 0, y: 0, w: 360, h: 150, id: 'plot' })
+    .match(/<polyline points="([^"]+)"[^>]+stroke-width="7"/)[1];
+
+  assert.equal(path(frequent), path(regular));
+});
+
 test('the zero-based chart fades to the baseline without filling station gaps', () => {
   const chart = buildChart(summary({
     measured: [
