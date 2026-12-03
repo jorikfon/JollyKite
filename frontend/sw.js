@@ -1,6 +1,6 @@
 // JollyKite Service Worker
 // Version must match frontend/version.json
-const APP_VERSION = '2.16.1';
+const APP_VERSION = '2.16.2';
 const CACHE_NAME = `jollykite-v${APP_VERSION}`;
 const API_CACHE_NAME = `jollykite-api-v${APP_VERSION}`;
 const CACHE_DURATION = 24 * 60 * 60 * 1000; // 24 часа в миллисекундах
@@ -14,6 +14,7 @@ const CORE_ASSETS = [
   '/manifest.json',
   '/kiter.png',
   '/images/map-background.png',
+  '/images/wind-card-botanical.svg',
   '/css/main.css',
   // Production serves one esbuild bundle (Dockerfile.nginx); dev modules are cached on first fetch
   '/js/main.js'

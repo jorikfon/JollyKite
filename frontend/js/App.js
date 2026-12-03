@@ -660,7 +660,7 @@ class App {
         if (isWorking) {
             // Рабочие часы: показываем данные о ветре и карту, скрываем уведомление
             if (offlineNotice) offlineNotice.style.display = 'none';
-            if (currentWindSection) currentWindSection.style.display = 'block';
+            if (currentWindSection) currentWindSection.style.display = '';
             if (mapSection) mapSection.style.display = 'block';
         } else {
             // Не рабочие часы: скрываем данные о ветре и карту, показываем уведомление

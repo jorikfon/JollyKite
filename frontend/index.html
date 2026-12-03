@@ -251,7 +251,7 @@
             </div>
 
             <!-- Верхний блок: замер сейчас + 2 ч замеров и 4 ч прогноза (та же компоновка, что на карточке «Поделиться») -->
-            <div id="currentWindSection" style="background: linear-gradient(180deg, #2C5F7E 0%, #1E4A66 50%, #1A3A52 100%); border-radius: 20px; padding: 20px; margin-bottom: 15px; border: 1px solid rgba(255,255,255,0.2); color: #fff;">
+            <div id="currentWindSection" class="wind-summary bg-white/15 backdrop-blur-md rounded-2xl p-3 sm:p-6 text-white">
                 <div id="windTime" style="text-align: right; font-weight: 700;"></div>
 
                 <div style="margin: 4px 0 14px;">
@@ -277,13 +277,22 @@
                     <span style="display: inline-block; background: #fff; color: #8B0000; font-weight: 700; border-radius: 10px; padding: 6px 14px;">⚠ <span id="windWarningText"></span></span>
                 </div>
 
-                <div style="margin-top: 14px; font-size: 1.1rem; line-height: 1.7;">
-                    <div id="windGustLine" style="font-weight: 700; font-size: 1.25rem;"></div>
-                    <div id="windChangeLine"></div>
-                    <div id="windDetailLine"></div>
+                <div class="wind-summary-details">
+                    <div class="wind-summary-detail wind-summary-gust">
+                        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 8h13a2.5 2.5 0 1 0-2.5-2.5M2 12h18a2 2 0 1 0-2-2M4 16h11a2.5 2.5 0 1 1-2.5 2.5"/></svg>
+                        <span id="windGustLine"></span>
+                    </div>
+                    <div class="wind-summary-detail">
+                        <svg id="windTrendIcon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 20V4m-6 6 6-6 6 6"/></svg>
+                        <span id="windChangeLine"></span>
+                    </div>
+                    <div class="wind-summary-detail">
+                        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 8c4-5 6 5 10 0s6 5 10 0M2 15c4-5 6 5 10 0s6 5 10 0"/></svg>
+                        <span id="windDetailLine"></span>
+                    </div>
                 </div>
 
-                <div id="windChart" style="margin-top: 8px;"></div>
+                <div id="windChart"></div>
 
                 <!-- Загрузка и ошибки -->
                 <div id="windTitle" style="font-weight: 600; text-align: center;">…</div>

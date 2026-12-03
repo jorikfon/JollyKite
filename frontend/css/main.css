@@ -308,6 +308,100 @@ header {
     animation: fadeIn 1.5s var(--md-sys-motion-easing-standard);
 }
 
+.wind-dashboard > #offlineNotice {
+    grid-column: 1 / -1;
+}
+
+.wind-summary {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow: hidden;
+    box-shadow: var(--md-sys-elevation-2);
+}
+
+.wind-summary::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto auto;
+    width: min(65%, 290px);
+    aspect-ratio: 360 / 208;
+    background: url('../images/wind-card-botanical.svg') top right / contain no-repeat;
+    z-index: -1;
+    pointer-events: none;
+}
+
+.wind-summary-details {
+    margin-top: 14px;
+    font-size: 1.1rem;
+    line-height: 1.55;
+}
+
+.wind-summary-detail {
+    display: flex;
+    align-items: baseline;
+    gap: .5rem;
+}
+
+.wind-summary-detail:has(span:empty),
+#windChart:empty {
+    display: none;
+}
+
+.wind-summary-detail svg {
+    flex: 0 0 1.15rem;
+    width: 1.15rem;
+    height: 1.15rem;
+    align-self: flex-start;
+    margin-top: .25em;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.65;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    opacity: .78;
+}
+
+.wind-summary-gust {
+    font-weight: 700;
+    font-size: 1.25rem;
+}
+
+#windTrendIcon[data-direction="down"] {
+    transform: rotate(180deg);
+}
+
+#windTrendIcon:not([data-direction="up"], [data-direction="down"]) {
+    visibility: hidden;
+}
+
+#windChart {
+    margin-top: auto;
+    padding-top: 14px;
+}
+
+#windChart > svg {
+    display: block;
+}
+
+@media (min-width: 769px) {
+    .wind-dashboard #mapSection:hover {
+        transform: none;
+    }
+
+    .wind-dashboard .map-container,
+    .wind-dashboard #windMap {
+        height: 100%;
+    }
+
+    .wind-dashboard #windMap {
+        min-height: 500px;
+        border-radius: 0;
+    }
+}
+
 /* M3 Card Component - Elevated Style */
 .card {
     background: var(--md-sys-color-surface-container);
@@ -370,7 +464,6 @@ header {
     height: 500px;
     width: 100%;
     border-radius: 15px;
-    margin: 20px 0;
     z-index: 1;
     cursor: default !important;
     /* Static background image of the map area */

@@ -231,7 +231,7 @@ test('the share chart starts at zero and scales measured and forecast wind in th
     measured: [{ at: at(NOW) - HOUR, knots: 18 }],
     forecast: [{ at: at(NOW) + HOUR, knots: 20 }]
   });
-  const labels = svg => Array.from(svg.matchAll(/font-size="20" text-anchor="end" fill-opacity="0.82">([^<]+)<\/text>/g), m => m[1]);
+  const labels = svg => Array.from(svg.matchAll(/font-size="20" text-anchor="end" fill-opacity="0.82"[^>]*>([^<]+)<\/text>/g), m => m[1]);
   assert.deepEqual(labels(buildSvg(describe(steady, 'ru'))), ['уз', '0', '10', '20', '30']);
   assert.deepEqual(labels(buildSvg(describe(steady, 'ru', 'ms'))), ['м/с', '0', '5', '10', '15']);
 
@@ -242,7 +242,7 @@ test('the share chart starts at zero and scales measured and forecast wind in th
 
   const observedPeak = { ...calm, measured: [{ at: at(NOW) - HOUR, knots: 32 }] };
   assert.deepEqual(labels(buildSvg(describe(observedPeak, 'en'))), ['kn', '0', '20', '40']);
-  assert.deepEqual(labels(buildChart(steady, { x: 0, y: 0, w: 550, h: 200, id: 'l' })), []);
+  assert.deepEqual(labels(buildChart(steady, { x: 50, y: 26, w: 488, h: 172, id: 'l', factor: describe(steady, 'ru', 'ms').factor })), ['0', '5', '10', '15']);
 });
 
 test('the share image spells out extreme speed and offshore direction when each applies', () => {
@@ -275,6 +275,27 @@ test('chart survives early morning, evening, gaps and the ends of the scale', ()
   assert.match(extreme, /stop-color="#FF2D55"/);
   assert.equal(windColor(18), '#FFD700');
   clean(buildSvg(describe(summary({ speed: 33, gust: null, wave: null, trendChange: -0.2 }), 'th')));
+});
+
+test('the zero-based chart fades to the baseline without filling station gaps', () => {
+  const chart = buildChart(summary({
+    measured: [
+      { at: at(NOW) - 2 * HOUR, knots: 10 },
+      { at: at(NOW) - 1.9 * HOUR, knots: 11 },
+      { at: at(NOW) - 0.2 * HOUR, knots: 17 }
+    ],
+    forecast: [{ at: at(NOW) + HOUR, knots: 20 }]
+  }), { x: 50, y: 40, w: 300, h: 160, id: 'plot' });
+  assert.match(chart, /stop-opacity="0"/);
+  const areas = Array.from(chart.matchAll(/<polygon points="([^"]+)"[^>]*>/g), match => match[1].split(' '));
+  assert.equal(areas.length, 3);
+  assert.deepEqual(areas.map(points => [points[0], points.at(-1)]), [
+    ['50,200', '60,200'],
+    ['230,200', '250,200'],
+    ['250,200', '350,200']
+  ]);
+  assert.equal(chart.match(/stroke-width="7"/g).length, 2);
+  assert.match(chart, /stroke-dasharray="12 12"/);
 });
 
 test('summary takes data as of the measurement and the next four forecast hours', async () => {

@@ -171,8 +171,8 @@ export class ApiRouter {
       const { timestamp, trendChange, direction, wave } = summary;
       res.json({
         timestamp, trendChange, direction, wave,
-        chart: `<svg viewBox="0 0 550 260" width="100%" aria-hidden="true">${
-          buildChart(summary, { x: 4, y: 40, w: 537, h: 175, id: 'windLine', factor })}</svg>`
+        chart: `<svg viewBox="0 0 550 240" width="100%" aria-hidden="true">${
+          buildChart(summary, { x: 50, y: 26, w: 488, h: 172, id: 'windLine', factor })}</svg>`
       });
     }, 'Summary unavailable'));
 

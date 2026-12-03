@@ -51,6 +51,7 @@ class WindOutlook {
     render() {
         const change = document.getElementById('windChangeLine');
         const detail = document.getElementById('windDetailLine');
+        const trendIcon = document.getElementById('windTrendIcon');
         const chart = document.getElementById('windChart');
         if (!change || !detail || !chart) return;
         if (!this.data) {
@@ -63,9 +64,10 @@ class WindOutlook {
         const unit = this.unit();
 
         const delta = trendChange == null ? null : Math.round(UnitConverter.convert(trendChange, 'knots', unit));
+        if (trendIcon) trendIcon.dataset.direction = delta > 0 ? 'up' : delta < 0 ? 'down' : '';
         change.textContent = delta === null ? ''
             : delta === 0 ? this.i18n.t('summary.flat')
-            : `${delta > 0 ? '↑ +' : '↓ −'}${this.i18n.t('summary.change', { value: Math.abs(delta), unit: this.i18n.t(unit === 'ms' ? 'units.msShort' : 'units.knotsShort') })}`;
+            : `${delta > 0 ? '+' : '−'}${this.i18n.t('summary.change', { value: Math.abs(delta), unit: this.i18n.t(unit === 'ms' ? 'units.msShort' : 'units.knotsShort') })}`;
 
         const waveText = wave == null ? null : this.i18n.t('summary.wave', {
             value: wave.toLocaleString(this.i18n.getFullLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 })

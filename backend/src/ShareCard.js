@@ -3,6 +3,11 @@
 import fs from 'fs';
 import { SCALE, buildChart, windColor, windUnitFactor } from './WindSummary.js';
 
+const botanical = fs.readFileSync(new URL('../../frontend/images/wind-card-botanical.svg', import.meta.url), 'utf8');
+const gustIcon = 'M3 8h13a2.5 2.5 0 1 0-2.5-2.5M2 12h18a2 2 0 1 0-2-2M4 16h11a2.5 2.5 0 1 1-2.5 2.5';
+const trendIcon = 'M12 20V4m-6 6 6-6 6 6';
+const waveIcon = 'M2 8c4-5 6 5 10 0s6 5 10 0M2 15c4-5 6 5 10 0s6 5 10 0';
+
 const TEXTS = {
   en: {
     locale: 'en-GB', now: 'now', kn: 'kn', gust: 'gusts', wave: 'wave', m: 'm', open: 'Live wind',
@@ -129,15 +134,15 @@ export function buildSvg(card) {
   const extreme = knots >= 30;
   const plate = extreme ? '<rect x="28" y="96" width="320" height="118" rx="18" fill="#8B0000"/>' : '';
   const details = [card.steadiness, card.wave].filter(Boolean).join(' · ');
-  // The arrow is drawn: Noto Sans has no arrow glyphs
-  const arrow = card.rise
-    ? `<path d="${card.rise > 0 ? 'M608 0v-22M600 -14l8-8 8 8' : 'M608 -22v22M600 -8l8 8 8-8'}" transform="translate(0 ${card.gust == null ? 138 : 184})" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`
-    : '';
   const lines = [
-    card.gust != null && [card.t.gustLine(card.gust, card.unitLabel), 30, 'font-weight="bold"'],
-    card.trend && [card.trend, 28, '', card.rise ? 30 : 0],
-    details && [details.charAt(0).toUpperCase() + details.slice(1), 28, '']
-  ].filter(Boolean).map(([content, size, extra, indent = 0], i) => text(600 + indent, 138 + i * 46, size, content, extra)).join('');
+    card.gust != null && [card.t.gustLine(card.gust, card.unitLabel), 30, gustIcon, 'font-weight="bold"'],
+    card.trend && [card.trend, 28, card.rise && trendIcon, '', card.rise < 0],
+    details && [details.charAt(0).toUpperCase() + details.slice(1), 26, waveIcon]
+  ].filter(Boolean).map(([content, size, icon, extra, flip], i) => {
+    const y = 138 + i * 46;
+    const path = icon ? `<path d="${icon}" transform="translate(600 ${y - 21})${flip ? ' rotate(180 12 12)' : ''}" fill="none" stroke="#fff" stroke-opacity="0.78" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"/>` : '';
+    return path + text(636, y, size, content, extra);
+  }).join('');
   const warningLines = [card.type === 'offshore' && card.t.offshore, card.extreme && card.t.dangerous].filter(Boolean);
   const warningHeight = warningLines.length === 2 ? 68 : 54;
   const warning = warningLines.length
@@ -149,18 +154,19 @@ export function buildSvg(card) {
     : '';
   const chartX = 108;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" font-family="Noto Sans, Noto Sans Thai" fill="#fff">
-<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2C5F7E"/><stop offset="0.5" stop-color="#1E4A66"/><stop offset="1" stop-color="#1A3A52"/></linearGradient></defs>
-<rect width="1200" height="630" fill="url(#bg)"/>
+<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#357689"/><stop offset="1" stop-color="#225769"/></linearGradient></defs>
+<rect width="1200" height="630" rx="24" fill="url(#bg)"/>
+<rect width="1200" height="630" rx="24" fill="#fff" fill-opacity="0.15"/>
+<g transform="translate(828 8)">${botanical}</g>
 ${text(40, 62, 38, 'Pak Nam Pran', 'font-weight="bold"')}
 ${text(1160, 62, 28, `${card.day} · ${card.time}`, 'text-anchor="end" font-weight="bold"')}
 ${plate}
 <text x="40" y="200" font-size="122" font-weight="bold" fill="${extreme ? '#fff' : windColor(knots)}">${card.speed}<tspan font-size="42" dx="10" fill="#fff">${escapeXml(card.unitLabel)}</tspan></text>
 ${speedBar(40, 224, 460, knots, card.factor)}
 ${lines}
-${arrow}
 ${warning}
 ${text(chartX - 12, 320, 20, card.unitLabel, 'text-anchor="end" fill-opacity="0.82"')}
-${buildChart(card.summary, { x: chartX, y: 340, w: 1160 - chartX, h: 215, id: 'line', factor: card.factor, zeroBased: true })}
+${buildChart(card.summary, { x: chartX, y: 340, w: 1160 - chartX, h: 215, id: 'line', factor: card.factor })}
 ${text(1160, 620, 20, 'pnp.miko.ru', 'text-anchor="end" fill-opacity="0.6"')}
 </svg>`;
   // resvg ignores the weight when it falls back to another font, so Thai runs name theirs

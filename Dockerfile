@@ -16,6 +16,7 @@ COPY backend/ ./
 # /api/version reads ../../frontend/version.json from src/ — without it the
 # endpoint answered 0.0.0 forever and VersionManager never saw a release
 COPY frontend/version.json /frontend/version.json
+COPY frontend/images/wind-card-botanical.svg /frontend/images/wind-card-botanical.svg
 
 # Create directories for databases
 RUN mkdir -p /app/data

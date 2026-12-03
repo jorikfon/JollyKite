@@ -32,6 +32,8 @@ class MapController {
         // }).addTo(this.map);
 
         this.addMarkers();
+        this.resizeObserver = new ResizeObserver(() => this.map?.invalidateSize({ debounceMoveend: true }));
+        this.resizeObserver.observe(this.map.getContainer());
         return this.map;
     }
 
@@ -120,6 +122,7 @@ class MapController {
     }
 
     destroy() {
+        this.resizeObserver?.disconnect();
         if (this.map) {
             this.map.remove();
             this.map = null;

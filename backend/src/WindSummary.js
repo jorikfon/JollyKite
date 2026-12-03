@@ -92,21 +92,21 @@ function zeroBasedScale(peakKnots, factor) {
 }
 
 /** SVG fragment: last 2 hours measured (solid), next hours forecast (dashed, with values). No words. */
-export function buildChart(summary, { x, y, w, h, id, factor = 1, zeroBased = false }) {
+export function buildChart(summary, { x, y, w, h, id, factor = 1 }) {
   const now = Date.parse(summary.timestamp);
   const start = now - 2 * HOUR;
   const end = summary.forecast.at(-1)?.at ?? now;
   const current = { at: now, knots: summary.speed };
   const measured = [...summary.measured.filter(p => p.at < now), current];
   const values = [...measured, ...summary.forecast].map(p => p.knots);
-  const peak = Math.max(...values);
-  const scale = zeroBased ? zeroBasedScale(peak, factor) : null;
-  const low = scale ? 0 : Math.max(0, Math.floor((Math.min(...values) - 2) / 5) * 5);
-  const high = scale ? (scale.intervals * scale.step) / factor : Math.max(low + 10, Math.ceil((peak + 3) / 5) * 5);
+  const { step, intervals } = zeroBasedScale(Math.max(...values), factor);
+  const high = intervals * step / factor;
+  const baseline = y + h;
 
   const px = at => +(x + w * (at - start) / (end - start)).toFixed(1);
-  const py = knots => +(y + h - h * (knots - low) / (high - low)).toFixed(1);
-  const offset = knots => Math.min(Math.max((knots - low) / (high - low), 0), 1).toFixed(3);
+  const py = knots => +(baseline - h * knots / high).toFixed(1);
+  const offset = knots => Math.min(knots / high, 1).toFixed(3);
+  const point = p => [px(p.at), py(p.knots)];
   const text = (tx, ty, size, content, extra) =>
     `<text x="${tx}" y="${ty}" font-size="${size}" ${extra}>${content}</text>`;
 
@@ -115,39 +115,38 @@ export function buildChart(summary, { x, y, w, h, id, factor = 1, zeroBased = fa
     const to = SCALE[i + 1]?.[0] ?? from + 10;
     return `<stop offset="${offset(from + 1)}" stop-color="${inkColor(color)}"/><stop offset="${offset(to - 1)}" stop-color="${inkColor(color)}"/>`;
   }).join('');
-  let svg = `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" y1="${y + h}" x2="0" y2="${y}">${stops}</linearGradient>`;
-
-  const gridLine = (knots, opacity = 0.12) => {
-    const row = py(knots);
-    return `<line x1="${x}" y1="${row}" x2="${x + w}" y2="${row}" stroke="#fff" stroke-opacity="${opacity}"/>`;
-  };
-  if (scale) {
-    for (let i = 0; i <= scale.intervals; i++) {
-      const value = i * scale.step;
-      const knots = value / factor;
-      svg += gridLine(knots, i === 0 ? 0.45 : 0.12);
-      svg += text(x - 12, py(knots) + 7, 20, value, 'text-anchor="end" fill-opacity="0.82"');
-    }
-  } else {
-    const gridStep = Math.max(5, Math.ceil((high - low) / 50) * 5);
-    for (let i = 1; i < 10 && low + i * gridStep < high; i++) {
-      svg += gridLine(low + i * gridStep);
-    }
-  }
-  svg += `<line x1="${px(now)}" y1="${y}" x2="${px(now)}" y2="${y + h}" stroke="#fff" stroke-opacity="0.4" stroke-dasharray="4 5"/>`;
-
-  // A station gap over 20 minutes breaks the line instead of inventing data
+  const areaStops = [...measured, ...summary.forecast].map(p => {
+    const progress = Math.max(0, (p.at - start) / (end - start)).toFixed(4);
+    return `<stop offset="${progress}" stop-color="${inkColor(windColor(p.knots))}"/>`;
+  }).join('');
+  // A station gap over 20 minutes breaks both the line and fill.
   const segments = [];
   measured.forEach((p, i) => {
     if (i === 0 || p.at - measured[i - 1].at > HOUR / 3) segments.push([]);
-    segments.at(-1).push(`${px(p.at)},${py(p.knots)}`);
+    segments.at(-1).push(point(p));
   });
+  const forecast = summary.forecast.length ? [current, ...summary.forecast].map(point) : [];
+  const area = points => `<polygon points="${points[0][0]},${baseline} ${points.join(' ')} ${points.at(-1)[0]},${baseline}"/>`;
+  let svg = `<defs><linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" y1="${baseline}" x2="0" y2="${y}">${stops}</linearGradient>`
+    + `<linearGradient id="${id}-area" gradientUnits="userSpaceOnUse" x1="${x}" y1="0" x2="${x + w}" y2="0">${areaStops}</linearGradient>`
+    + `<linearGradient id="${id}-fade" x2="0" y1="100%" y2="0"><stop stop-color="#fff" stop-opacity="0"/><stop offset="45%" stop-color="#fff" stop-opacity="0.38"/><stop offset="100%" stop-color="#fff" stop-opacity="0.52"/></linearGradient>`
+    + `<mask id="${id}-mask" maskUnits="userSpaceOnUse" x="${x}" y="${y}" width="${w}" height="${h}"><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="url(#${id}-fade)"/></mask></defs>`
+    + `<g fill="url(#${id}-area)" mask="url(#${id}-mask)">${[...segments, forecast].filter(points => points.length > 1).map(area).join('')}</g>`;
+
+  for (let i = 0; i <= intervals; i++) {
+    const value = i * step;
+    const row = py(value / factor);
+    svg += `<line x1="${x}" y1="${row}" x2="${x + w}" y2="${row}" stroke="#fff" stroke-opacity="${i === 0 ? 0.45 : 0.12}"/>`;
+    svg += text(x - 12, row + 7, 20, value, 'text-anchor="end" fill-opacity="0.82" fill="#fff"');
+  }
+  svg += `<line x1="${px(now)}" y1="${y}" x2="${px(now)}" y2="${baseline}" stroke="#fff" stroke-opacity="0.4" stroke-dasharray="4 5"/>`;
+
   const line = (points, extra) =>
     `<polyline points="${points.join(' ')}" fill="none" stroke="url(#${id})" stroke-linejoin="round" stroke-linecap="round" ${extra}/>`;
   svg += segments.map(points => line(points, 'stroke-width="7"')).join('');
 
-  if (summary.forecast.length) {
-    svg += line([current, ...summary.forecast].map(p => `${px(p.at)},${py(p.knots)}`), 'stroke-width="5" stroke-dasharray="12 12"');
+  if (forecast.length) {
+    svg += line(forecast, 'stroke-width="5" stroke-dasharray="12 12"');
   }
   summary.forecast.forEach((p, i) => {
     const anchor = i === summary.forecast.length - 1 ? 'end' : 'middle';
