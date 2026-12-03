@@ -147,6 +147,7 @@ export function buildSvg(card) {
       + warningLines.map((label, i) =>
         text(660, (warningLines.length === 2 ? 283 : 293) + i * 29, 27, label, 'font-weight="bold" fill="#8B0000"')).join('')
     : '';
+  const chartX = 108;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" font-family="Noto Sans, Noto Sans Thai" fill="#fff">
 <defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2C5F7E"/><stop offset="0.5" stop-color="#1E4A66"/><stop offset="1" stop-color="#1A3A52"/></linearGradient></defs>
 <rect width="1200" height="630" fill="url(#bg)"/>
@@ -158,7 +159,8 @@ ${speedBar(40, 224, 460, knots, card.factor)}
 ${lines}
 ${arrow}
 ${warning}
-${buildChart(card.summary, { x: 40, y: 340, w: 1120, h: 215, id: 'line', factor: card.factor })}
+${text(chartX - 12, 320, 20, card.unitLabel, 'text-anchor="end" fill-opacity="0.82"')}
+${buildChart(card.summary, { x: chartX, y: 340, w: 1160 - chartX, h: 215, id: 'line', factor: card.factor, zeroBased: true })}
 ${text(1160, 620, 20, 'pnp.miko.ru', 'text-anchor="end" fill-opacity="0.6"')}
 </svg>`;
   // resvg ignores the weight when it falls back to another font, so Thai runs name theirs

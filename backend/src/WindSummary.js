@@ -1,5 +1,5 @@
 // "Now + next hours" summary of one measurement, shared by the share card and the home screen:
-// both show the same numbers and the very same chart.
+// both show the same numbers and use the same chart renderer.
 
 const HOUR = 60 * 60 * 1000;
 export const SUMMARY_DB_TIMEOUT = 5000;
@@ -82,16 +82,27 @@ export async function collectSummary({ dbManager, forecastModelManager, forecast
   };
 }
 
+function zeroBasedScale(peakKnots, factor) {
+  // Leave space above the peaks for forecast labels and use readable steps in the displayed unit.
+  const top = Math.max(3, (peakKnots + Math.max(3, peakKnots * 0.15)) * factor);
+  const targetStep = top / 3;
+  const magnitude = 10 ** Math.floor(Math.log10(targetStep));
+  const step = [1, 2, 3, 5, 10].find(value => value >= targetStep / magnitude) * magnitude;
+  return { step, intervals: Math.max(2, Math.ceil(top / step)) };
+}
+
 /** SVG fragment: last 2 hours measured (solid), next hours forecast (dashed, with values). No words. */
-export function buildChart(summary, { x, y, w, h, id, factor = 1 }) {
+export function buildChart(summary, { x, y, w, h, id, factor = 1, zeroBased = false }) {
   const now = Date.parse(summary.timestamp);
   const start = now - 2 * HOUR;
   const end = summary.forecast.at(-1)?.at ?? now;
   const current = { at: now, knots: summary.speed };
   const measured = [...summary.measured.filter(p => p.at < now), current];
   const values = [...measured, ...summary.forecast].map(p => p.knots);
-  const low = Math.max(0, Math.floor((Math.min(...values) - 2) / 5) * 5);
-  const high = Math.max(low + 10, Math.ceil((Math.max(...values) + 3) / 5) * 5);
+  const peak = Math.max(...values);
+  const scale = zeroBased ? zeroBasedScale(peak, factor) : null;
+  const low = scale ? 0 : Math.max(0, Math.floor((Math.min(...values) - 2) / 5) * 5);
+  const high = scale ? (scale.intervals * scale.step) / factor : Math.max(low + 10, Math.ceil((peak + 3) / 5) * 5);
 
   const px = at => +(x + w * (at - start) / (end - start)).toFixed(1);
   const py = knots => +(y + h - h * (knots - low) / (high - low)).toFixed(1);
@@ -106,10 +117,22 @@ export function buildChart(summary, { x, y, w, h, id, factor = 1 }) {
   }).join('');
   let svg = `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" y1="${y + h}" x2="0" y2="${y}">${stops}</linearGradient>`;
 
-  const gridStep = Math.max(5, Math.ceil((high - low) / 50) * 5);
-  for (let i = 1; i < 10 && low + i * gridStep < high; i++) {
-    const knots = low + i * gridStep;
-    svg += `<line x1="${x}" y1="${py(knots)}" x2="${x + w}" y2="${py(knots)}" stroke="#fff" stroke-opacity="0.12"/>`;
+  const gridLine = (knots, opacity = 0.12) => {
+    const row = py(knots);
+    return `<line x1="${x}" y1="${row}" x2="${x + w}" y2="${row}" stroke="#fff" stroke-opacity="${opacity}"/>`;
+  };
+  if (scale) {
+    for (let i = 0; i <= scale.intervals; i++) {
+      const value = i * scale.step;
+      const knots = value / factor;
+      svg += gridLine(knots, i === 0 ? 0.45 : 0.12);
+      svg += text(x - 12, py(knots) + 7, 20, value, 'text-anchor="end" fill-opacity="0.82"');
+    }
+  } else {
+    const gridStep = Math.max(5, Math.ceil((high - low) / 50) * 5);
+    for (let i = 1; i < 10 && low + i * gridStep < high; i++) {
+      svg += gridLine(low + i * gridStep);
+    }
   }
   svg += `<line x1="${px(now)}" y1="${y}" x2="${px(now)}" y2="${y + h}" stroke="#fff" stroke-opacity="0.4" stroke-dasharray="4 5"/>`;
 

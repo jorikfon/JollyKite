@@ -225,6 +225,26 @@ test('metric cards convert speed, gusts, trend, scale labels and forecast while 
   assert.match(svg, /волна ~0,5 м/);
 });
 
+test('the share chart starts at zero and scales measured and forecast wind in the selected units', () => {
+  const steady = summary({
+    speed: 19,
+    measured: [{ at: at(NOW) - HOUR, knots: 18 }],
+    forecast: [{ at: at(NOW) + HOUR, knots: 20 }]
+  });
+  const labels = svg => Array.from(svg.matchAll(/font-size="20" text-anchor="end" fill-opacity="0.82">([^<]+)<\/text>/g), m => m[1]);
+  assert.deepEqual(labels(buildSvg(describe(steady, 'ru'))), ['уз', '0', '10', '20', '30']);
+  assert.deepEqual(labels(buildSvg(describe(steady, 'ru', 'ms'))), ['м/с', '0', '5', '10', '15']);
+
+  const calm = summary({ speed: 0, measured: [], forecast: [] });
+  const calmSvg = buildSvg(describe(calm, 'en', 'ms'));
+  assert.deepEqual(labels(calmSvg), ['m/s', '0', '1', '2', '3']);
+  assert.match(calmSvg, /cy="555" r="11"/);
+
+  const observedPeak = { ...calm, measured: [{ at: at(NOW) - HOUR, knots: 32 }] };
+  assert.deepEqual(labels(buildSvg(describe(observedPeak, 'en'))), ['kn', '0', '20', '40']);
+  assert.deepEqual(labels(buildChart(steady, { x: 0, y: 0, w: 550, h: 200, id: 'l' })), []);
+});
+
 test('the share image spells out extreme speed and offshore direction when each applies', () => {
   for (const windDir of [90, 270]) {
     const card = describe(summary({ speed: 32, windDir }), 'en');
