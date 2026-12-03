@@ -271,18 +271,32 @@ test('chart survives early morning, evening, gaps and the ends of the scale', ()
   const extreme = buildChart(summary({ speed: 33, forecast: [{ at: at(NOW) + HOUR, knots: 3 }] }), box);
   [morning, evening, gap, extreme].forEach(clean);
   assert.doesNotMatch(evening, /stroke-dasharray="12 12"/);
-  assert.equal(gap.match(/stroke-width="7"/g).length, 2);
+  assert.equal(gap.match(/r="3.5"/g).length, 2);
   assert.match(extreme, /stop-color="#FF2D55"/);
   assert.equal(windColor(18), '#FFD700');
   clean(buildSvg(describe(summary({ speed: 33, gust: null, wave: null, trendChange: -0.2 }), 'th')));
+});
+
+test('the chart averages clock quarters and plots the last reading independently', () => {
+  const clockReading = (minutesBefore, knots) => ({ at: at(NOW) - minutesBefore * 60e3, knots });
+  const chart = buildChart(summary({
+    speed: 18,
+    measured: [clockReading(30, 2), clockReading(20, 18), clockReading(15, 6), clockReading(5, 14), clockReading(0, 18)],
+    forecast: [{ at: at(NOW) + HOUR, knots: 20 }]
+  }), { x: 0, y: 0, w: 180, h: 150, id: 'plot' });
+
+  assert.match(chart, /<polyline points="95,100 110,100"[^>]+stroke-width="7"/);
+  assert.match(chart, /<polyline points="120,60 180,50"[^>]+stroke-dasharray="12 12"/);
+  assert.match(chart, /<circle cx="120" cy="60" r="11"/);
 });
 
 test('the zero-based chart fades to the baseline without filling station gaps', () => {
   const chart = buildChart(summary({
     measured: [
       { at: at(NOW) - 2 * HOUR, knots: 10 },
-      { at: at(NOW) - 1.9 * HOUR, knots: 11 },
-      { at: at(NOW) - 0.2 * HOUR, knots: 17 }
+      { at: at(NOW) - 1.75 * HOUR, knots: 11 },
+      { at: at(NOW) - 0.4 * HOUR, knots: 17 },
+      { at: at(NOW) - 0.2 * HOUR, knots: 19 }
     ],
     forecast: [{ at: at(NOW) + HOUR, knots: 20 }]
   }), { x: 50, y: 40, w: 300, h: 160, id: 'plot' });
@@ -290,8 +304,8 @@ test('the zero-based chart fades to the baseline without filling station gaps', 
   const areas = Array.from(chart.matchAll(/<polygon points="([^"]+)"[^>]*>/g), match => match[1].split(' '));
   assert.equal(areas.length, 3);
   assert.deepEqual(areas.map(points => [points[0], points.at(-1)]), [
-    ['50,200', '60,200'],
-    ['230,200', '250,200'],
+    ['50,200', '75,200'],
+    ['210,200', '230,200'],
     ['250,200', '350,200']
   ]);
   assert.equal(chart.match(/stroke-width="7"/g).length, 2);

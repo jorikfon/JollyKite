@@ -5,6 +5,7 @@ const HOUR = 60 * 60 * 1000;
 export const SUMMARY_DB_TIMEOUT = 5000;
 export const windUnitFactor = unit => unit === 'ms' ? 0.514444 : 1;
 const SAMPLE_INTERVAL = 5 * 60 * 1000;
+const CHART_INTERVAL = 15 * 60 * 1000;
 const isValidSpeed = speed => Number.isFinite(speed) && speed >= 0 && speed <= 200;
 
 // Same steps as getWindColor() of the PWA charts: [from knots, colour]
@@ -91,14 +92,39 @@ function zeroBasedScale(peakKnots, factor) {
   return { step, intervals: Math.max(2, Math.ceil(top / step)) };
 }
 
-/** SVG fragment: last 2 hours measured (solid), next hours forecast (dashed, with values). No words. */
+function chartSegments(measurements) {
+  const segments = [];
+  let previousAt = -Infinity;
+  let buckets;
+  for (const { at, knots } of measurements) {
+    // Split on gaps in the raw readings before assigning points to quarters.
+    if (at - previousAt > HOUR / 3) {
+      buckets = new Map();
+      segments.push(buckets);
+    }
+    const quarter = Math.floor(at / CHART_INTERVAL);
+    if (!buckets.has(quarter)) buckets.set(quarter, { timeSum: 0, speedSum: 0, count: 0 });
+    const bucket = buckets.get(quarter);
+    bucket.timeSum += at;
+    bucket.speedSum += knots;
+    bucket.count++;
+    previousAt = at;
+  }
+  return segments.map(buckets => Array.from(buckets.values(), ({ timeSum, speedSum, count }) => ({
+    at: timeSum / count,
+    knots: speedSum / count
+  })));
+}
+
+/** SVG fragment: measured quarter-hour averages (solid), current reading, and forecast (dashed). */
 export function buildChart(summary, { x, y, w, h, id, factor = 1 }) {
   const now = Date.parse(summary.timestamp);
   const start = now - 2 * HOUR;
   const end = summary.forecast.at(-1)?.at ?? now;
   const current = { at: now, knots: summary.speed };
-  const measured = [...summary.measured.filter(p => p.at < now), current];
-  const values = [...measured, ...summary.forecast].map(p => p.knots);
+  const segments = chartSegments(summary.measured.filter(p => p.at < now));
+  const chartPoints = [...segments.flat(), current, ...summary.forecast];
+  const values = chartPoints.map(p => p.knots);
   const { step, intervals } = zeroBasedScale(Math.max(...values), factor);
   const high = intervals * step / factor;
   const baseline = y + h;
@@ -115,23 +141,18 @@ export function buildChart(summary, { x, y, w, h, id, factor = 1 }) {
     const to = SCALE[i + 1]?.[0] ?? from + 10;
     return `<stop offset="${offset(from + 1)}" stop-color="${inkColor(color)}"/><stop offset="${offset(to - 1)}" stop-color="${inkColor(color)}"/>`;
   }).join('');
-  const areaStops = [...measured, ...summary.forecast].map(p => {
+  const areaStops = chartPoints.map(p => {
     const progress = Math.max(0, (p.at - start) / (end - start)).toFixed(4);
     return `<stop offset="${progress}" stop-color="${inkColor(windColor(p.knots))}"/>`;
   }).join('');
-  // A station gap over 20 minutes breaks both the line and fill.
-  const segments = [];
-  measured.forEach((p, i) => {
-    if (i === 0 || p.at - measured[i - 1].at > HOUR / 3) segments.push([]);
-    segments.at(-1).push(point(p));
-  });
+  const measuredPaths = segments.filter(segment => segment.length > 1).map(segment => segment.map(point));
   const forecast = summary.forecast.length ? [current, ...summary.forecast].map(point) : [];
   const area = points => `<polygon points="${points[0][0]},${baseline} ${points.join(' ')} ${points.at(-1)[0]},${baseline}"/>`;
   let svg = `<defs><linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" y1="${baseline}" x2="0" y2="${y}">${stops}</linearGradient>`
     + `<linearGradient id="${id}-area" gradientUnits="userSpaceOnUse" x1="${x}" y1="0" x2="${x + w}" y2="0">${areaStops}</linearGradient>`
     + `<linearGradient id="${id}-fade" x2="0" y1="100%" y2="0"><stop stop-color="#fff" stop-opacity="0"/><stop offset="45%" stop-color="#fff" stop-opacity="0.38"/><stop offset="100%" stop-color="#fff" stop-opacity="0.52"/></linearGradient>`
     + `<mask id="${id}-mask" maskUnits="userSpaceOnUse" x="${x}" y="${y}" width="${w}" height="${h}"><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="url(#${id}-fade)"/></mask></defs>`
-    + `<g fill="url(#${id}-area)" mask="url(#${id}-mask)">${[...segments, forecast].filter(points => points.length > 1).map(area).join('')}</g>`;
+    + `<g fill="url(#${id}-area)" mask="url(#${id}-mask)">${[...measuredPaths, forecast].filter(points => points.length > 1).map(area).join('')}</g>`;
 
   for (let i = 0; i <= intervals; i++) {
     const value = i * step;
@@ -143,7 +164,13 @@ export function buildChart(summary, { x, y, w, h, id, factor = 1 }) {
 
   const line = (points, extra) =>
     `<polyline points="${points.join(' ')}" fill="none" stroke="url(#${id})" stroke-linejoin="round" stroke-linecap="round" ${extra}/>`;
-  svg += segments.map(points => line(points, 'stroke-width="7"')).join('');
+  svg += measuredPaths.map(points => line(points, 'stroke-width="7"')).join('');
+  for (const segment of segments) {
+    if (segment.length !== 1) continue;
+    const [reading] = segment;
+    const [cx, cy] = point(reading);
+    svg += `<circle cx="${cx}" cy="${cy}" r="3.5" fill="${inkColor(windColor(reading.knots))}"/>`;
+  }
 
   if (forecast.length) {
     svg += line(forecast, 'stroke-width="5" stroke-dasharray="12 12"');
