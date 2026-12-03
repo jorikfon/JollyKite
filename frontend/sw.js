@@ -1,6 +1,6 @@
 // JollyKite Service Worker
 // Version must match frontend/version.json
-const APP_VERSION = '2.16.4';
+const APP_VERSION = '2.16.5';
 const CACHE_NAME = `jollykite-v${APP_VERSION}`;
 const API_CACHE_NAME = `jollykite-api-v${APP_VERSION}`;
 const CACHE_DURATION = 24 * 60 * 60 * 1000; // 24 часа в миллисекундах
@@ -14,7 +14,7 @@ const CORE_ASSETS = [
   '/manifest.json',
   '/kiter.png',
   '/images/map-background.png',
-  '/images/wind-card-botanical.svg',
+  // The decorative SVG is cached on demand and must not block installation.
   '/css/main.css',
   // Production serves one esbuild bundle (Dockerfile.nginx); dev modules are cached on first fetch
   '/js/main.js'
@@ -38,10 +38,11 @@ self.addEventListener('install', event => {
       })
       .then(() => {
         console.log('[SW] Installation complete');
-        self.skipWaiting();
+        return self.skipWaiting();
       })
       .catch(error => {
         console.error('[SW] Installation failed:', error);
+        throw error;
       })
   );
 });
@@ -235,9 +236,7 @@ async function handleStaticAsset(request) {
 }
 
 // Обработка HTML запросов: stale-while-revalidate.
-// Сервер в ~230 мс от пользователей, поэтому страница открывается из кэша, а свежая
-// версия качается в фоне и показывается при следующем открытии. Новый релиз всё равно
-// подхватывается сразу: VersionManager сверяет /api/version и перезагружает страницу.
+// Страница открывается из кэша и обновляется в фоне. Новый релиз заменяет кэш при активации SW.
 async function handleHTMLRequest(event) {
   const request = event.request;
   // Ключ без query: /?utm_source=… не плодит записи и открывается из кэша /

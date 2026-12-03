@@ -245,8 +245,16 @@ export class ApiRouter {
   setupRoutes() {
     this.setupShareRoutes();
 
-    // Version endpoint for cache invalidation (reads from frontend/version.json)
+    // Version endpoint reads frontend/version.json.
     this.router.get('/version', (req, res) => {
+      res.set('Cache-Control', 'no-store');
+      // Old workers cache this endpoint explicitly, including responses marked no-store.
+      res.vary('Accept');
+      // Old PWA bundles delete all caches on a version mismatch. Let their worker update instead.
+      const accept = req.get('Accept');
+      if (!accept || accept.trim() === '*/*') {
+        return res.status(204).end();
+      }
       res.json({
         version: appVersion,
         timestamp: new Date().toISOString(),

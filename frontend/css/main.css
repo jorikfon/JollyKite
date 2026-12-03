@@ -351,6 +351,7 @@ header {
 }
 
 .wind-summary-detail svg {
+    display: block;
     flex: 0 0 1.15rem;
     width: 1.15rem;
     height: 1.15rem;
@@ -399,6 +400,9 @@ header {
     .wind-dashboard #windMap {
         min-height: 500px;
         border-radius: 0;
+        /* Keep the raster at the same scale as the fixed-zoom markers as the row grows. */
+        background-size: auto 650px;
+        background-color: #a8d1da;
     }
 }
 

@@ -70,6 +70,26 @@
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
 
     <!-- Main Application Styles -->
+    <style>
+        /* A cached older stylesheet can outlive a refreshed homepage during an update. */
+        .wind-summary {
+            padding: 12px;
+            color: #fff;
+            background: rgba(255, 255, 255, 0.15);
+            backdrop-filter: blur(12px);
+            border-radius: 16px;
+        }
+
+        @media (min-width: 640px) {
+            .wind-summary {
+                padding: 24px;
+            }
+        }
+
+        .wind-summary-detail svg {
+            display: none;
+        }
+    </style>
     <link rel="stylesheet" href="./css/main.css">
 
     <!-- Tailwind CSS -->
@@ -251,7 +271,7 @@
             </div>
 
             <!-- Верхний блок: замер сейчас + 2 ч замеров и 4 ч прогноза (та же компоновка, что на карточке «Поделиться») -->
-            <div id="currentWindSection" class="wind-summary bg-white/15 backdrop-blur-md rounded-2xl p-3 sm:p-6 text-white">
+            <div id="currentWindSection" class="wind-summary">
                 <div id="windTime" style="text-align: right; font-weight: 700;"></div>
 
                 <div style="margin: 4px 0 14px;">
@@ -279,15 +299,15 @@
 
                 <div class="wind-summary-details">
                     <div class="wind-summary-detail wind-summary-gust">
-                        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 8h13a2.5 2.5 0 1 0-2.5-2.5M2 12h18a2 2 0 1 0-2-2M4 16h11a2.5 2.5 0 1 1-2.5 2.5"/></svg>
+                        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 8h13a2.5 2.5 0 1 0-2.5-2.5M2 12h18a2 2 0 1 0-2-2M4 16h11a2.5 2.5 0 1 1-2.5 2.5"/></svg>
                         <span id="windGustLine"></span>
                     </div>
                     <div class="wind-summary-detail">
-                        <svg id="windTrendIcon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 20V4m-6 6 6-6 6 6"/></svg>
+                        <svg id="windTrendIcon" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 20V4m-6 6 6-6 6 6"/></svg>
                         <span id="windChangeLine"></span>
                     </div>
                     <div class="wind-summary-detail">
-                        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 8c4-5 6 5 10 0s6 5 10 0M2 15c4-5 6 5 10 0s6 5 10 0"/></svg>
+                        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M2 8c4-5 6 5 10 0s6 5 10 0M2 15c4-5 6 5 10 0s6 5 10 0"/></svg>
                         <span id="windDetailLine"></span>
                     </div>
                 </div>

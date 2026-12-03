@@ -3,16 +3,6 @@ import App from './App.js';
 // Global app instance
 let jollyKiteApp;
 
-// Force Service Worker update
-if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.getRegistrations().then(registrations => {
-        registrations.forEach(registration => {
-            console.log('Updating Service Worker...');
-            registration.update();
-        });
-    });
-}
-
 // Initialize the app when DOM is ready
 document.addEventListener('DOMContentLoaded', async function() {
     // Version is only logged: don't make init wait a round trip for it
@@ -49,49 +39,24 @@ function showError(message) {
     if (windSubtitle) windSubtitle.textContent = message;
 }
 
-// Version check and Service Worker registration
+// The active worker owns cache rotation. Reload only after an installed update takes control.
 if ('serviceWorker' in navigator) {
-    window.addEventListener('load', async () => {
-        // Import and initialize VersionManager
-        const { default: VersionManager } = await import('./VersionManager.js');
-        const versionManager = new VersionManager();
+    const workers = navigator.serviceWorker;
+    let hadController = Boolean(workers.controller);
+    workers.addEventListener('controllerchange', () => {
+        if (!workers.controller) return;
+        if (hadController) window.location.reload();
+        hadController = true;
+    });
 
-        // Check version and clear cache if needed
-        const shouldProceed = await versionManager.init();
-        if (!shouldProceed) {
-            // Page will reload, don't continue
-            return;
-        }
+    window.addEventListener('load', () => {
+        workers.register('./sw.js', { updateViaCache: 'none' })
+            .then(registration => registration.update())
+            .catch(error => console.warn('Service Worker update check failed:', error));
+    });
 
-        // Register Service Worker (VersionManager handles cache invalidation)
-        navigator.serviceWorker.register('./sw.js', {
-            updateViaCache: 'none'
-        }).then(registration => {
-            console.log('✓ Service Worker registered:', registration.scope);
-
-            // Check for updates every page load
-            registration.update().catch(err => {
-                console.warn('Service Worker update check failed:', err);
-            });
-
-            // Auto-reload when new service worker is activated
-            registration.addEventListener('updatefound', () => {
-                const newWorker = registration.installing;
-                newWorker.addEventListener('statechange', () => {
-                    if (newWorker.state === 'activated') {
-                        console.log('✓ New Service Worker activated, reloading...');
-                        window.location.reload();
-                    }
-                });
-            });
-        }).catch(err => console.log('✗ Service Worker registration failed:', err));
-
-        // Listen for messages from Service Worker (for language change reload)
-        navigator.serviceWorker.addEventListener('message', event => {
-            if (event.data && event.data.type === 'RELOAD') {
-                console.log('✓ Received reload request from Service Worker');
-                window.location.reload(true);
-            }
-        });
+    // The worker requests a reload after a language change.
+    workers.addEventListener('message', event => {
+        if (event.data?.type === 'RELOAD') window.location.reload();
     });
 }

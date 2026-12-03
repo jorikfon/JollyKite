@@ -3,7 +3,12 @@
 import fs from 'fs';
 import { SCALE, buildChart, windColor, windUnitFactor } from './WindSummary.js';
 
-const botanical = fs.readFileSync(new URL('../../frontend/images/wind-card-botanical.svg', import.meta.url), 'utf8');
+let botanical = '';
+try {
+  botanical = fs.readFileSync(new URL('../../frontend/images/wind-card-botanical.svg', import.meta.url), 'utf8');
+} catch (error) {
+  console.warn('⚠ Share card artwork unavailable:', error.code);
+}
 const gustIcon = 'M3 8h13a2.5 2.5 0 1 0-2.5-2.5M2 12h18a2 2 0 1 0-2-2M4 16h11a2.5 2.5 0 1 1-2.5 2.5';
 const trendIcon = 'M12 20V4m-6 6 6-6 6 6';
 const waveIcon = 'M2 8c4-5 6 5 10 0s6 5 10 0M2 15c4-5 6 5 10 0s6 5 10 0';

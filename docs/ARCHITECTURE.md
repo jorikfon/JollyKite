@@ -267,7 +267,7 @@ App.js
 `frontend/sw.js`:
 
 - **Версия кэша** — `jollykite-v{APP_VERSION}`. `APP_VERSION` хардкодится в первой строке SW.
-- **HTML** — stale-while-revalidate: страница открывается из кэша, свежая качается в фоне (сервер в ~230 мс от пользователей). Релиз подхватывается сразу через `VersionManager` (`/api/version`).
+- **HTML** — stale-while-revalidate: страница открывается из кэша и обновляется в фоне. Приложение перезагружает вкладку, когда управление переходит к новой версии SW.
 - **JS, CSS, иконки** — cache-first. В проде JS — один бандл `js/main.js` (esbuild в `Dockerfile.nginx`); локально (`npm run dev`) — исходные модули.
 - **API** — network-first с фолбэком на кэш до 24 часов (оффлайн-сценарий на пляже).
 - **Тайлы карты** — network-only (не кэшируем).
@@ -280,7 +280,7 @@ App.js
 2. `frontend/sw.js` строка 3 → `const APP_VERSION = 'X.Y.Z';`
 
 Числа должны совпадать. Версия пробрасывается в:
-- `/api/version` (backend читает `version.json`)
+- `/api/version` (backend читает `version.json`). В программных запросах указывать `Accept: application/json`. Запрос с `Accept: */*` или без него получает 204, чтобы старые версии PWA дождались обновления SW без очистки кэша.
 - UI футер
 - Имя кэша SW
 
