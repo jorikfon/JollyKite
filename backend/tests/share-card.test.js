@@ -17,7 +17,12 @@ const summary = (over = {}) => ({
 const clean = svg => assert.doesNotMatch(svg, /NaN|undefined|Infinity|null/);
 
 test('share id round-trips and rejects junk', () => {
-  assert.deepEqual(parseId(makeId('ru', at(NOW) + 123, 270)), { lang: 'ru', timestamp: at(NOW) + 123, direction: 270 });
+  const legacyId = `ru-${(at(NOW) + 123).toString(36)}-7i`;
+  const parsed = { lang: 'ru', timestamp: at(NOW) + 123, direction: 270, unit: 'knots' };
+  assert.equal(makeId('ru', at(NOW) + 123, 270), legacyId);
+  assert.deepEqual(parseId(legacyId), parsed);
+  assert.deepEqual(parseId(makeId('ru', at(NOW) + 123, 270, 'ms')), { ...parsed, unit: 'ms' });
+  assert.equal(parseId(`${legacyId}-mph`), null);
   assert.equal(parseId('xx-abc'), null);
   assert.equal(parseId('ru-<script>'), null);
   assert.match(makeId('__proto__', NOW, 90), /^en-/);
@@ -52,13 +57,18 @@ test('a shared reading keeps its original conditions after the summary cache is 
   assert.equal(previous.status, 409);
   assert.equal(stored.size, 0);
 
-  const prepare = direction => fetch(`${base}/api/share?lang=ru&at=${timestamp}&dir=${direction}`, { method: 'POST' });
+  const prepare = (direction, unit = 'knots') => fetch(`${base}/api/share?lang=ru&at=${timestamp}&dir=${direction}&unit=${unit}`, { method: 'POST' });
   const response = await prepare(90);
   assert.equal(response.status, 200);
   const payload = await response.json();
   const path = new URL(payload.url).pathname;
   assert.equal(path.split('/').at(-1), makeId('ru', timestamp, 90));
   assert.match(payload.text, /18 уз/);
+  const metric = await (await prepare(90, 'ms')).json();
+  const metricPath = new URL(metric.url).pathname;
+  assert.equal(metricPath, `${path}-ms`);
+  assert.match(metric.text, /9 м\/с, порывы 12/);
+  assert.equal(stored.size, 1);
   windDir = 270;
   assert.equal((await prepare(90)).status, 409);
   const corrected = await prepare(270);
@@ -69,7 +79,10 @@ test('a shared reading keeps its original conditions after the summary cache is 
   router.getSummary = async () => { throw new Error('The sources must not be queried again'); };
   const landing = await fetch(base + path);
   assert.equal(landing.status, 200);
-  assert.match(await landing.text(), /onshore/);
+  assert.match(await landing.text(), /18 уз, порывы 24, onshore/);
+  const metricPage = await (await fetch(base + metricPath)).text();
+  assert.match(metricPage, /9 м\/с, порывы 12, onshore/);
+  assert.ok(metricPage.includes(`${metricPath}/image`));
   assert.match(await (await fetch(base + new URL(next.url).pathname)).text(), /offshore/);
 });
 
@@ -197,6 +210,19 @@ test('card shows trend, steadiness, forecast values; offshore is spelled out', (
   assert.doesNotMatch(svg, /Ветер от берега|JollyKite/);
   assert.match(buildSvg(describe(summary({ windDir: 270 }), 'ru')), /Ветер от берега/);
   clean(svg);
+});
+
+test('metric cards convert speed, gusts, trend, scale labels and forecast while keeping knots-based colors', () => {
+  const card = describe(summary({ speed: 32, trendChange: 2.6, forecast: [{ at: at(NOW) + HOUR, knots: 23 }] }), 'ru', 'ms');
+  const svg = buildSvg(card);
+  assert.match(svg, />16<tspan[^>]*>м\/с<\/tspan>/);
+  assert.match(svg, /Порывы до 12 м\/с/);
+  assert.match(svg, /\+1 м\/с за 30 мин/);
+  assert.match(svg, /font-size="18"[^>]*>15<\/text>/);
+  assert.match(svg, /font-size="32"[^>]*>12<\/text>/);
+  assert.match(svg, /Опасно сильный ветер/);
+  assert.match(svg, /width="320"[^>]*fill="#8B0000"/);
+  assert.match(svg, /волна ~0,5 м/);
 });
 
 test('the share image spells out extreme speed and offshore direction when each applies', () => {

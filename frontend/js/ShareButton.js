@@ -5,8 +5,9 @@ import config from './config.js';
  * Text and link are fetched ahead: iOS Safari rejects navigator.share() after an await in the click.
  */
 class ShareButton {
-    constructor(i18n) {
+    constructor(i18n, settings) {
         this.i18n = i18n;
+        this.settings = settings;
         this.payload = null;
         this.request = 0;
     }
@@ -24,7 +25,8 @@ class ShareButton {
     async refresh(timestamp = this.timestamp, direction = this.direction) {
         if (!this.button || !timestamp) return;
         const locale = this.i18n.getLocale();
-        const key = `${timestamp.getTime()}-${direction}-${locale}`;
+        const unit = this.settings.getSetting('windSpeedUnit') || 'knots';
+        const key = `${timestamp.getTime()}-${direction}-${locale}-${unit}`;
         if (this.key === key && (this.payload || this.pending)) return;
         this.key = key;
         this.timestamp = timestamp;
@@ -35,7 +37,7 @@ class ShareButton {
         this.button.disabled = true;
         let payload = null;
         try {
-            const query = new URLSearchParams({ lang: locale, at: timestamp.getTime(), dir: direction });
+            const query = new URLSearchParams({ lang: locale, at: timestamp.getTime(), dir: direction, unit });
             const response = await fetch(`${config.api.backend}/share?${query}`, {
                 method: 'POST', signal: AbortSignal.timeout(config.intervals.windRequestTimeout)
             });

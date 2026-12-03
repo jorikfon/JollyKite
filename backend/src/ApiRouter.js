@@ -3,7 +3,7 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 import path from 'path';
 import * as share from './ShareCard.js';
-import { SUMMARY_DB_TIMEOUT, buildChart, collectSummary } from './WindSummary.js';
+import { SUMMARY_DB_TIMEOUT, buildChart, collectSummary, windUnitFactor } from './WindSummary.js';
 
 // Absolute origin for share links and og:image; nginx hides the real scheme behind Caddy
 const PUBLIC_URL = process.env.PUBLIC_URL || 'https://pnp.miko.ru';
@@ -107,9 +107,9 @@ export class ApiRouter {
       ?? collectSummary(this, row, wind);
   }
 
-  async findShareCard({ timestamp, lang, direction }) {
+  async findShareCard({ timestamp, lang, direction, unit }) {
     const summary = await this.dbManager.getShareSummary(new Date(timestamp), direction);
-    return summary ? share.describe(summary, lang) : null;
+    return summary ? share.describe(summary, lang, unit) : null;
   }
 
   setupShareRoutes() {
@@ -167,7 +167,7 @@ export class ApiRouter {
     // Top block of the home screen: the same data and chart as the share card
     this.router.get('/wind/summary', withReading(async (req, res, row) => {
       const summary = await this.getSummary(row);
-      const factor = req.query.unit === 'ms' ? 0.514444 : 1;
+      const factor = windUnitFactor(req.query.unit);
       const { timestamp, trendChange, direction, wave } = summary;
       res.json({
         timestamp, trendChange, direction, wave,
@@ -188,11 +188,12 @@ export class ApiRouter {
         work.saved.set(dir, saved);
       }
       const lang = share.pickLang(req.query.lang);
-      const card = share.describe(await work.saved.get(dir), lang);
+      const unit = req.query.unit === 'ms' ? 'ms' : 'knots';
+      const card = share.describe(await work.saved.get(dir), lang, unit);
       res.json({
         title: 'Pak Nam Pran',
         text: share.shareLine(card, `${card.day} · ${card.time}`),
-        url: `${PUBLIC_URL}/api/s/${share.makeId(lang, row.timestamp, dir)}`
+        url: `${PUBLIC_URL}/api/s/${share.makeId(lang, row.timestamp, dir, unit)}`
       });
     }, 'Share unavailable'));
 

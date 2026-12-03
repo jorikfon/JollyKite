@@ -236,6 +236,36 @@ test('init renders the current wind from GET /api/wind/current', async (t) => {
     assert.equal(text(env, 'windSpeed'), 12);
 });
 
+test('changing units refreshes sharing for the same measurement', async t => {
+    const requests = [];
+    const { app, env } = await startApp(t, {
+        before: (browser) => {
+            delete browser.stubs['ShareButton.js'];
+            browser.stubs['i18n/I18nManager.js'].default.prototype.getLocale = () => 'ru';
+            browser.context.URLSearchParams = URLSearchParams;
+            const fetch = browser.context.fetch;
+            browser.context.fetch = async (url, options) => {
+                if (!url.startsWith('/api/share?')) return fetch(url, options);
+                const query = new URL(url, 'https://pnp.miko.ru').searchParams;
+                const unit = query.get('unit');
+                requests.push(unit);
+                return { ok: true, json: async () => ({ url: unit }) };
+            };
+        }
+    });
+    assert.equal(await env.ready, true);
+    await app.updateWindData();
+    await flush();
+    assert.equal(app.shareButton.payload?.url, 'knots');
+
+    app.settingsManager.setSetting('windSpeedUnit', 'ms');
+    env.window.dispatchEvent(new Event('unitChanged'));
+    assert.equal(app.shareButton.payload, null);
+    await flush();
+    assert.equal(app.shareButton.payload?.url, 'ms');
+    assert.deepEqual(requests, ['knots', 'ms']);
+});
+
 test('the live panel spells out extreme speed and offshore direction when each applies', async (t) => {
     const { app, env } = await startApp(t, { current: reading('09:59:50', { windSpeedKnots: 32, windDir: 90 }) });
     assert.equal(await env.ready, true);

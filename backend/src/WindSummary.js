@@ -3,6 +3,7 @@
 
 const HOUR = 60 * 60 * 1000;
 export const SUMMARY_DB_TIMEOUT = 5000;
+export const windUnitFactor = unit => unit === 'ms' ? 0.514444 : 1;
 const SAMPLE_INTERVAL = 5 * 60 * 1000;
 const isValidSpeed = speed => Number.isFinite(speed) && speed >= 0 && speed <= 200;
 

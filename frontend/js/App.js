@@ -50,7 +50,7 @@ class App {
         this.navController = null;
         this.forecastLongPage = new ForecastLongPage(this.i18nManager);
         this.forecastAccuracy = new ForecastAccuracy(this.i18nManager);
-        this.shareButton = new ShareButton(this.i18nManager);
+        this.shareButton = new ShareButton(this.i18nManager, this.settingsManager);
         this.windOutlook = new WindOutlook(this.i18nManager, this.settingsManager);
         this.installBanner = new InstallBanner(this.i18nManager, this.notificationManager);
 
@@ -150,6 +150,7 @@ class App {
                 // Перерисовать текущие данные о ветре
                 if (this.lastWindData) {
                     this.updateWindDisplay(this.lastWindData);
+                    this.shareButton.refresh(this.lastWindData.timestamp, this.lastWindData.windDir);
                     this.windOutlook.refresh(this.lastWindData?.timestamp);
                 }
                 // Перерисовать графики
