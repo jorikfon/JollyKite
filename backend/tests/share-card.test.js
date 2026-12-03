@@ -277,12 +277,14 @@ test('chart survives early morning, evening, gaps and the ends of the scale', ()
   clean(buildSvg(describe(summary({ speed: 33, gust: null, wave: null, trendChange: -0.2 }), 'th')));
 });
 
-test('the chart joins averaged readings to the forecast at the unaveraged last reading', () => {
-  const clockReading = (minutesBefore, knots) => ({ at: at(NOW) - minutesBefore * 60e3, knots });
+test('the chart anchors its 15-minute windows and forecast to the latest reading', () => {
+  const latest = at(NOW) + 7 * 60e3;
+  const reading = (minutesBefore, knots) => ({ at: latest - minutesBefore * 60e3, knots });
   const chart = buildChart(summary({
+    timestamp: new Date(latest).toISOString(),
     speed: 18,
-    measured: [clockReading(30, 2), clockReading(20, 18), clockReading(15, 6), clockReading(5, 14), clockReading(0, 18)],
-    forecast: [{ at: at(NOW) + HOUR, knots: 20 }]
+    measured: [reading(30, 2), reading(20, 18), reading(15, 6), reading(5, 14), reading(0, 18)],
+    forecast: [{ at: latest + HOUR, knots: 20 }]
   }), { x: 0, y: 0, w: 180, h: 150, id: 'plot' });
 
   assert.match(chart, /<polyline points="95,100 110,100 120,60"[^>]+stroke-width="7"/);

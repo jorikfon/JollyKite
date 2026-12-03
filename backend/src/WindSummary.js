@@ -93,19 +93,19 @@ function zeroBasedScale(peakKnots, factor) {
   return { step, intervals: Math.max(2, Math.ceil(top / step)) };
 }
 
-function chartSegments(measurements) {
+function chartSegments(measurements, now) {
   const segments = [];
   let previousAt = -Infinity;
   let buckets;
   for (const { at, knots } of measurements) {
-    // Split on gaps in the raw readings before assigning points to quarters.
+    // Split on gaps in raw readings before grouping them into windows counted back from now.
     if (at - previousAt > CHART_MAX_GAP) {
       buckets = new Map();
       segments.push(buckets);
     }
-    const quarter = Math.floor(at / CHART_INTERVAL);
-    if (!buckets.has(quarter)) buckets.set(quarter, { timeSum: 0, speedSum: 0, count: 0 });
-    const bucket = buckets.get(quarter);
+    const interval = Math.ceil((now - at) / CHART_INTERVAL);
+    if (!buckets.has(interval)) buckets.set(interval, { timeSum: 0, speedSum: 0, count: 0 });
+    const bucket = buckets.get(interval);
     bucket.timeSum += at;
     bucket.speedSum += knots;
     bucket.count++;
@@ -124,7 +124,7 @@ export function buildChart(summary, { x, y, w, h, id, factor = 1 }) {
   const end = summary.forecast.at(-1)?.at ?? now;
   const current = { at: now, knots: summary.speed };
   const measured = summary.measured.filter(p => p.at < now);
-  const segments = chartSegments(measured);
+  const segments = chartSegments(measured, now);
   const chartPoints = [...segments.flat(), current, ...summary.forecast];
   const previous = measured.at(-1);
   if (previous && now - previous.at <= CHART_MAX_GAP) segments.at(-1).push(current);
