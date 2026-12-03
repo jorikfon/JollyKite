@@ -79,11 +79,13 @@ test('a shared reading keeps its original conditions after the summary cache is 
   router.getSummary = async () => { throw new Error('The sources must not be queried again'); };
   const landing = await fetch(base + path);
   assert.equal(landing.status, 200);
-  assert.match(await landing.text(), /18 уз, порывы 24, onshore/);
+  assert.match(await landing.text(), /property="og:title" content="18 уз"/);
   const metricPage = await (await fetch(base + metricPath)).text();
-  assert.match(metricPage, /9 м\/с, порывы 12, onshore/);
+  assert.match(metricPage, /property="og:title" content="9 м\/с"/);
+  assert.doesNotMatch(metricPage, /порывы|волна|onshore/);
   assert.ok(metricPage.includes(`${metricPath}/image`));
-  assert.match(await (await fetch(base + new URL(next.url).pathname)).text(), /offshore/);
+  const offshorePage = await (await fetch(base + new URL(next.url).pathname)).text();
+  assert.match(offshorePage, /property="og:description" content="[^"]+ · Ветер от берега"/);
 });
 
 test('an ongoing batch of previews leaves room for the live outlook', { timeout: 3000 }, async t => {
@@ -245,12 +247,15 @@ test('the share chart starts at zero and scales measured and forecast wind in th
   assert.deepEqual(labels(buildChart(steady, { x: 50, y: 26, w: 488, h: 172, id: 'l', factor: describe(steady, 'ru', 'ms').factor })), ['0', '5', '10', '15']);
 });
 
-test('the share image spells out extreme speed and offshore direction when each applies', () => {
+test('the share image and link preview spell out extreme speed and offshore direction when each applies', () => {
   for (const windDir of [90, 270]) {
     const card = describe(summary({ speed: 32, windDir }), 'en');
     const svg = buildSvg(card);
     assert.match(svg, /Dangerously strong wind/);
     assert.match(shareLine(card, '14:00'), /Dangerously strong wind/);
+    const page = buildPage(card, { pageUrl: 'https://x/a', imageUrl: 'https://x/b' });
+    const warning = windDir === 270 ? 'Offshore wind · Dangerously strong wind' : 'Dangerously strong wind';
+    assert.ok(page.includes(`property="og:description" content="2 December · 14:00 · ${warning}"`));
     if (windDir === 270) assert.match(svg, /Offshore wind/);
   }
 });
@@ -398,6 +403,8 @@ test('forecast failure leaves the measured part of the summary', async () => {
 
 test('page uses Bangkok time and absolute OG urls', () => {
   assert.deepEqual(bangkokDateHour(NOW), { date: '2026-12-02', hour: 14 });
-  assert.match(buildPage(describe(summary(), 'de'), { pageUrl: 'https://x/api/s/a', imageUrl: 'https://x/api/s/a/image' }),
-    /og:image" content="https:\/\/x\/api\/s\/a\/image"/);
+  const page = buildPage(describe(summary(), 'ru'), { pageUrl: 'https://x/api/s/a', imageUrl: 'https://x/api/s/a/image' });
+  assert.match(page, /property="og:site_name" content="Pak Nam Pran"/);
+  assert.match(page, /property="og:description" content="2 декабря · 14:00"/);
+  assert.match(page, /property="og:image" content="https:\/\/x\/api\/s\/a\/image"/);
 });

@@ -117,6 +117,11 @@ export function shareLine(card, when) {
 
 const escapeXml = value => String(value).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
+const safetyWarnings = card => [
+  card.type === 'offshore' && card.t.offshore,
+  card.extreme && card.t.dangerous
+].filter(Boolean);
+
 function speedBar(x, y, w, knots, factor) {
   const max = 33;
   const stops = SCALE.map(([from, color], i) => {
@@ -148,7 +153,7 @@ export function buildSvg(card) {
     const path = icon ? `<path d="${icon}" transform="translate(600 ${y - 21})${flip ? ' rotate(180 12 12)' : ''}" fill="none" stroke="#fff" stroke-opacity="0.78" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"/>` : '';
     return path + text(636, y, size, content, extra);
   }).join('');
-  const warningLines = [card.type === 'offshore' && card.t.offshore, card.extreme && card.t.dangerous].filter(Boolean);
+  const warningLines = safetyWarnings(card);
   const warningHeight = warningLines.length === 2 ? 68 : 54;
   const warning = warningLines.length
     ? `<rect x="600" y="256" width="440" height="${warningHeight}" rx="14" fill="#fff"/>`
@@ -210,8 +215,8 @@ async function render(svg) {
 }
 
 export function buildPage(card, { pageUrl, imageUrl }) {
-  const title = escapeXml(shareLine(card, card.time));
-  const description = escapeXml(`${card.day} · ${card.t.open}`);
+  const title = escapeXml(`${card.speed} ${card.unitLabel}`);
+  const description = escapeXml([card.day, card.time, ...safetyWarnings(card)].join(' · '));
   return `<!DOCTYPE html>
 <html>
 <head>
