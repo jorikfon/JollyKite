@@ -6,6 +6,7 @@ export const SUMMARY_DB_TIMEOUT = 5000;
 export const windUnitFactor = unit => unit === 'ms' ? 0.514444 : 1;
 const SAMPLE_INTERVAL = 5 * 60 * 1000;
 const CHART_INTERVAL = 15 * 60 * 1000;
+const CHART_MAX_GAP = 20 * 60 * 1000;
 const isValidSpeed = speed => Number.isFinite(speed) && speed >= 0 && speed <= 200;
 
 // Same steps as getWindColor() of the PWA charts: [from knots, colour]
@@ -98,7 +99,7 @@ function chartSegments(measurements) {
   let buckets;
   for (const { at, knots } of measurements) {
     // Split on gaps in the raw readings before assigning points to quarters.
-    if (at - previousAt > HOUR / 3) {
+    if (at - previousAt > CHART_MAX_GAP) {
       buckets = new Map();
       segments.push(buckets);
     }
@@ -122,8 +123,11 @@ export function buildChart(summary, { x, y, w, h, id, factor = 1 }) {
   const start = now - 2 * HOUR;
   const end = summary.forecast.at(-1)?.at ?? now;
   const current = { at: now, knots: summary.speed };
-  const segments = chartSegments(summary.measured.filter(p => p.at < now));
+  const measured = summary.measured.filter(p => p.at < now);
+  const segments = chartSegments(measured);
   const chartPoints = [...segments.flat(), current, ...summary.forecast];
+  const previous = measured.at(-1);
+  if (previous && now - previous.at <= CHART_MAX_GAP) segments.at(-1).push(current);
   const values = chartPoints.map(p => p.knots);
   const { step, intervals } = zeroBasedScale(Math.max(...values), factor);
   const high = intervals * step / factor;

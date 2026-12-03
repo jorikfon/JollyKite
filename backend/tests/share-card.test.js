@@ -271,13 +271,13 @@ test('chart survives early morning, evening, gaps and the ends of the scale', ()
   const extreme = buildChart(summary({ speed: 33, forecast: [{ at: at(NOW) + HOUR, knots: 3 }] }), box);
   [morning, evening, gap, extreme].forEach(clean);
   assert.doesNotMatch(evening, /stroke-dasharray="12 12"/);
-  assert.equal(gap.match(/r="3.5"/g).length, 2);
+  assert.equal(gap.match(/r="3.5"/g).length, 1);
   assert.match(extreme, /stop-color="#FF2D55"/);
   assert.equal(windColor(18), '#FFD700');
   clean(buildSvg(describe(summary({ speed: 33, gust: null, wave: null, trendChange: -0.2 }), 'th')));
 });
 
-test('the chart averages clock quarters and plots the last reading independently', () => {
+test('the chart joins averaged readings to the forecast at the unaveraged last reading', () => {
   const clockReading = (minutesBefore, knots) => ({ at: at(NOW) - minutesBefore * 60e3, knots });
   const chart = buildChart(summary({
     speed: 18,
@@ -285,9 +285,21 @@ test('the chart averages clock quarters and plots the last reading independently
     forecast: [{ at: at(NOW) + HOUR, knots: 20 }]
   }), { x: 0, y: 0, w: 180, h: 150, id: 'plot' });
 
-  assert.match(chart, /<polyline points="95,100 110,100"[^>]+stroke-width="7"/);
+  assert.match(chart, /<polyline points="95,100 110,100 120,60"[^>]+stroke-width="7"/);
   assert.match(chart, /<polyline points="120,60 180,50"[^>]+stroke-dasharray="12 12"/);
   assert.match(chart, /<circle cx="120" cy="60" r="11"/);
+});
+
+test('the join uses the gap between raw readings, even when the averaged point is farther away', () => {
+  const chartAt = gap => buildChart(summary({
+    measured: [
+      { at: at(NOW) - 29 * 60e3, knots: 12 },
+      { at: at(NOW) - gap * 60e3, knots: 14 }
+    ]
+  }), { x: 0, y: 0, w: 180, h: 150, id: 'plot' });
+
+  assert.match(chartAt(20), /stroke-width="7"/);
+  assert.doesNotMatch(chartAt(21), /stroke-width="7"/);
 });
 
 test('the zero-based chart fades to the baseline without filling station gaps', () => {
@@ -305,7 +317,7 @@ test('the zero-based chart fades to the baseline without filling station gaps', 
   assert.equal(areas.length, 3);
   assert.deepEqual(areas.map(points => [points[0], points.at(-1)]), [
     ['50,200', '75,200'],
-    ['210,200', '230,200'],
+    ['210,200', '250,200'],
     ['250,200', '350,200']
   ]);
   assert.equal(chart.match(/stroke-width="7"/g).length, 2);
